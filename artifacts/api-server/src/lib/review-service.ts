@@ -3,7 +3,7 @@ import { pool } from "@workspace/db";
 import { ownExplanation, visibleProblem, presentExplanation } from "./explanation-store";
 import { AppError, reviewModel, requestReview } from "./openrouter";
 import { RUBRIC_VERSION, assessReview, eligible } from "./review-policy";
-import { failInference } from "./inference-budget";
+import { failInference, finishInference, reserveInference } from "./inference-budget";
 
 export async function reviewExplanation(id: string, authorId: string) {
   const initial = await ownExplanation(id, authorId);
@@ -11,7 +11,7 @@ export async function reviewExplanation(id: string, authorId: string) {
   const problem = await visibleProblem(initial.problem_id, authorId);
   if (problem.data.uncertainty) throw new AppError(409,"Clarify the problem before requesting review. No complete reference solution is available.");
   const key = createHash("sha256").update(JSON.stringify([
-    authorId, problem.id, problem.solution_version, problem.data, initial.content, RUBRIC_VERSION, reviewModel(),
+    authorId, problem.id, problem.solution_version, problem.data, initial.content, RUBRIC_VERSION, reviewModel(), "short-verbatim-quotes-v1",
   ])).digest("hex");
   const { rows: cached } = await pool.query(`SELECT review FROM review_cache WHERE key=$1
     AND NOT EXISTS(SELECT 1 FROM reports WHERE explanation_id=$2 AND revision=$3 AND resolved_at IS NULL)`, [key,id,initial.revision]);
@@ -22,7 +22,7 @@ export async function reviewExplanation(id: string, authorId: string) {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('explainit-review-budget'))");
     const { rows } = await client.query("SELECT * FROM explanations WHERE id=$1 AND author_id=$2 FOR UPDATE", [id, authorId]);
     const current = rows[0];
-    if (!current || current.revision !== initial.revision) throw new AppError(409, "Draft changed. Save and review the current revision.");
+    if (!current || current.revision !== initial.revision || current.content !== initial.content) throw new AppError(409, "Draft changed. Save and review the current revision.");
     if (current.state === "reviewing" && Date.now() - new Date(current.review_started_at).getTime() < 90000) {
       throw new AppError(409, "A review is already in progress.");
     }
@@ -54,7 +54,17 @@ export async function reviewExplanation(id: string, authorId: string) {
         title: problem.data.title, subject: problem.data.subject,
         assumptions: problem.data.assumptions, steps: problem.data.steps,
         final_answer: problem.data.finalAnswer, solutionVersion: problem.solution_version,
-      }, initial.content);
+      }, initial.content, {
+        reserve: async () => {
+          const current = await ownExplanation(id, authorId);
+          if (current.revision !== initial.revision || current.content !== initial.content || current.state !== "reviewing") {
+            throw new AppError(409, "Draft changed during review. Save and review the current revision.");
+          }
+          return reserveInference(authorId, "review_quote_repair");
+        },
+        finish: finishInference,
+        fail: failInference,
+      });
       review = result.review; usage = result.usage;
       await pool.query("INSERT INTO review_cache(key,review) VALUES($1,$2) ON CONFLICT(key) DO NOTHING", [key, JSON.stringify(review)]);
     }
@@ -72,8 +82,8 @@ export async function reviewExplanation(id: string, authorId: string) {
       const state = staleSolution || review.uncertainty || review.reference_issue
         ? "review_uncertain" : eligible(review, p.flagged) ? "eligible" : "revision_needed";
       const changed = await finish.query(`UPDATE explanations SET state=$1,review=$2,review_started_at=NULL,review_completed_at=now(),updated_at=now()
-        WHERE id=$3 AND author_id=$4 AND revision=$5 AND state='reviewing'
-        RETURNING id`, [state, JSON.stringify(review), id, authorId, initial.revision]);
+        WHERE id=$3 AND author_id=$4 AND revision=$5 AND state='reviewing' AND content=$6
+        RETURNING id`, [state, JSON.stringify(review), id, authorId, initial.revision, initial.content]);
       await finish.query("UPDATE inference_requests SET status=$2, model=$3,usage=$4 WHERE id=$1",
         [requestId, changed.rowCount ? "success" : "stale", review.model, usage && JSON.stringify(usage)]);
       await finish.query("COMMIT");

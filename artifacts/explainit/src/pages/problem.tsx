@@ -24,7 +24,7 @@ export default function ProblemPage() {
   const [content, setContent] = useState("");
   const [savedContent, setSavedContent] = useState("");
   const [savedRevision, setSavedRevision] = useState(0);
-  const [notice, setNotice] = useState<{ tone: "warn" | "ok" | "err"; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ tone: "warn" | "ok" | "err"; text: string; source?: "review" } | null>(null);
   const dirty = content !== savedContent;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -74,7 +74,14 @@ export default function ProblemPage() {
     mutationFn: (eid: string) => reviewExplanation(eid),
     onMutate: () => setNotice(null),
     onSuccess: (exp) => { applyDraft(exp); setNotice(null); },
-    onError: (e) => { qc.invalidateQueries({ queryKey: key }); setNotice({ tone: "warn", text: errStatus(e) === 503 ? `Review unavailable right now. ${errMessage(e, "")} Your draft is saved and unchanged.` : errMessage(e, "Review failed. Your draft is preserved.") }); },
+    onError: (e) => {
+      qc.invalidateQueries({ queryKey: key });
+      const message = errMessage(e, "Review unavailable. Your draft is saved.");
+      const invalidOutput = e && typeof e === "object" && "data" in e &&
+        e.data && typeof e.data === "object" && "classification" in e.data && e.data.classification === "invalid_output";
+      setNotice({ tone: "warn", source: "review", text: invalidOutput || /invalid feedback|non_exact_quote|unusable feedback/.test(message)
+        ? "The reviewer returned unusable feedback. Your draft is saved. Please try again." : message });
+    },
   });
   const publish = useMutation({
     mutationFn: (eid: string) => publishExplanation(eid),
@@ -103,7 +110,9 @@ export default function ProblemPage() {
   const busy = save.isPending || review.isPending || publish.isPending || share.isPending;
   const clarify = !!problem.uncertainty;
   const isPrivate = problem.shared === false;
-  const failure = draft?.state === "review_unavailable" ? failureText(draft.failure) : null;
+  const failure = !review.isPending && !dirty
+    ? notice?.source === "review" ? notice.text : draft?.state === "review_unavailable" ? failureText(draft.failure) : null
+    : null;
   const aiOn = !!ai.data?.aiEnabled;
   const canReview = !clarify && !!draft && !dirty && !busy && aiOn && (draft.underReview || (draft.state !== "published" && draft.state !== "eligible")) && content.trim().length >= 20;
   const canPublish = !clarify && !isPrivate && !!draft && !dirty && !busy && draft.state === "eligible";
@@ -191,7 +200,7 @@ export default function ProblemPage() {
                 AI review is currently unavailable{ai.data?.message ? `: ${ai.data.message}` : "."} Paid AI is {ai.data?.paidAiEnabled ? "enabled" : "disabled"}. You can still write and save privately.
               </p>
             )}
-            {draft && !dirty && <p className="mt-3 text-sm text-muted-foreground">{stateMeta[draft.state].hint}</p>}
+            {draft && !dirty && draft.state !== "review_unavailable" && !failure && <p className="mt-3 text-sm text-muted-foreground">{stateMeta[draft.state].hint}</p>}
             {draft && data.explanations.some(e => e.id === draft.id && e.revision !== draft.revision) && (
               <details className="mt-3 rounded-xl border bg-secondary/50 p-3 text-sm">
                 <summary className="cursor-pointer font-semibold">Your earlier approved version is still published</summary>
@@ -199,11 +208,11 @@ export default function ProblemPage() {
                 <p className="mt-2 whitespace-pre-wrap">{data.explanations.find(e => e.id === draft.id)?.content}</p>
               </details>
             )}
-            {failure && <p role="status" data-testid="text-failure" className="mt-3 flex gap-2 rounded-xl border border-warn bg-warn-soft p-3 text-sm text-warn"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /><span><span className="font-semibold">No assessment was made. </span>{failure}</span></p>}
+            {failure && <p role="alert" data-testid="text-failure" className="mt-3 flex gap-2 rounded-xl border border-warn bg-warn-soft p-3 text-sm text-warn"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /><span>{failure}</span></p>}
             {clarify && draft && <p className="mt-3 text-sm text-warn">Review and publishing are paused while this problem needs clarification.</p>}
             {draft?.state === "eligible" && isPrivate && !dirty && <p className="mt-3 rounded-xl border border-primary/25 bg-accent/60 p-3 text-sm text-accent-foreground" data-testid="text-share-first">Ready, but this problem is private. {problem.isOwner ? "Choose Share problem above first; then Publish becomes available." : "Publishing opens once the owner shares the problem."}</p>}
             {draft?.state === "published" && isPrivate && <p className="mt-3 text-sm text-muted-foreground">Published, but not visible to anyone else until you share the problem.</p>}
-            {notice && (
+            {notice && notice.source !== "review" && (
               <p role={notice.tone === "ok" ? "status" : "alert"} data-testid="text-notice"
                 className={`mt-3 rounded-xl border p-3 text-sm ${notice.tone === "ok" ? "border-success bg-success-soft text-success" : notice.tone === "warn" ? "border-warn bg-warn-soft text-warn" : "border-destructive/30 bg-destructive/5 text-destructive"}`}>
                 {notice.text}

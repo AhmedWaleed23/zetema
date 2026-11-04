@@ -14,11 +14,34 @@ export const reviewerSchema = z.object({
   uncertainty: z.boolean(), uncertainty_reason: short, reference_issue: z.boolean(),
 }).strict();
 export type ReviewerResult = z.infer<typeof reviewerSchema>;
-export function assessReview(raw: unknown, content: string, model: string) {
+// NFC, not NFKC: never fold superscripts, mathematical alphabets, operators,
+// LaTeX commands, punctuation, or zero-width characters into different tokens.
+export function normalizeQuote(text: string) {
+  return text.normalize("NFC").replace(/[ \t\r\n\f\v\u00a0\u2028\u2029]+/g, " ").trim();
+}
+export class QuoteValidationError extends Error {
+  constructor(public paths: string[]) { super("Reviewer returned an unverifiable quotation."); }
+}
+export function invalidQuotePaths(result: ReviewerResult, content: string, maxQuoteLength = 2000) {
+  const original = normalizeQuote(content);
+  return (["material_errors", "evidence"] as const).flatMap(field =>
+    result[field].flatMap((item, index) => {
+      const quote = normalizeQuote(item.quote);
+      return quote && item.quote.length <= maxQuoteLength && original.includes(quote) ? [] : [`${field}.${index}.quote`];
+    }));
+}
+// Repairs cannot upgrade a score, remove a material error, or change an abstention.
+export function sameAssessmentExceptQuotes(a: ReviewerResult, b: ReviewerResult) {
+  const omitQuotes = (r: ReviewerResult) => ({
+    ...r, material_errors: r.material_errors.map(({ quote: _, ...rest }) => rest),
+    evidence: r.evidence.map(({ quote: _, ...rest }) => rest),
+  });
+  return JSON.stringify(omitQuotes(a)) === JSON.stringify(omitQuotes(b));
+}
+export function assessReview(raw: unknown, content: string, model: string, maxQuoteLength = 2000) {
   const result = reviewerSchema.parse(raw);
-  if ([...result.material_errors, ...result.evidence].some(item => !content.includes(item.quote))) {
-    throw new Error("Reviewer returned an unverifiable quotation.");
-  }
+  const paths = invalidQuotePaths(result, content, maxQuoteLength);
+  if (paths.length) throw new QuoteValidationError(paths);
   return {
     ...result,
     combined: Math.round(100 * (0.5 * result.correctness + 0.3 * result.reasoning + 0.2 * result.clarity) / 5),

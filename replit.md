@@ -15,6 +15,7 @@ Tagline: Understand it. Explain it. Pass it on.
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and validation after contract edits.
 - `pnpm --filter @workspace/db run push` — development schema only.
 - `pnpm --filter @workspace/api-server run verify-core` — policy and database checks. Creates isolated temporary verification records and cleans them up; never invokes live inference.
+- `pnpm --filter @workspace/api-server run verify-quotes` — deterministic LaTeX/Unicode/newline, quote-only repair, failure persistence and revision-race regressions. Uses an isolated fake provider, not live approval.
 - `pnpm --filter @workspace/api-server run verify-community` — image validation, privacy, concurrent votes/publications, XP caps/undo, reports and revision protections. Isolated policy fixtures are deleted; they are not live inference evidence.
 - `pnpm --filter @workspace/api-server run verify-live` and `verify-live-photo` — explicit, bounded, free-only provider smoke checks; never run repeatedly against a failing/exhausted provider.
 - Replit Publish applies managed production schema changes. Never add startup-time DDL. Checked demo content is inserted idempotently on startup, including production.
@@ -46,6 +47,8 @@ Set server-only `EXPLAINIT_OWNER_ID` to the owner's verified Clerk user ID separ
 
 Limits are authoritative SQL counts: 2 uncached requests/minute and 20/day per account, 100/day globally. Requests time out, outputs have byte/token limits, and schema/quotation failures never approve.
 
+Quote validation uses NFC plus whitespace-run normalization only; never NFKC, equation rendering, symbol substitution or fuzzy matching. Quotations must remain short contiguous substrings of the immutable submitted revision. One failed-quotation repair is allowed, with its own SQL inference reservation and the same free-only/preflight restrictions. It may change quotes only, never scores, findings or flags. Invalid repairs leave the draft unavailable and unapproved. Operational diagnostics contain validation paths/classifications, not learner text or model quotations.
+
 Upload reservations have the same daily/global/minute limits, independently of AI requests. Bytes go directly into private App Storage, never SQL or static assets. Before transcription the server checks actual size/magic and performs bounded full image decoding (16M pixels, single image), stripping metadata for inference. No public raw-image route exists. Possession of another account's upload ID does not grant transcription access. Removed images are not automatically made public.
 
 ## Publication rules
@@ -60,6 +63,6 @@ Awards: one 20-XP publication record per author/problem; currently eligible dist
 
 ## Owner-controlled publishing
 
-The project is not currently published. Do not deploy automatically. After merging, install dependencies and apply development schema through the post-merge script. Replit Publish must apply production schema changes; never run development setup or startup DDL against production.
+The project is published at https://explain-it-learning-hub.replit.app (confirmed through deployment metadata on 2026-11-04). Workspace changes still require owner-controlled republishing. Do not deploy automatically. After merging, install dependencies and apply development schema through the post-merge script. Replit Publish must apply production schema changes; never run development setup or startup DDL against production.
 
 Before publishing, verify production secrets/settings: OpenRouter key, free model IDs, private App Storage configuration, managed Clerk production configuration, and optional production `EXPLAINIT_OWNER_ID`. Publish through Replit's supported flow, inspect its schema changes, then test production sign-in with two accounts, private data isolation, upload CORS/access, review/share/publish, vote/undo and rewards on the actual published URL. Development success does not verify production identity or storage.

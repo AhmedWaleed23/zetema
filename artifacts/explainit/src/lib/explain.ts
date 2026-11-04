@@ -46,6 +46,7 @@ export function formatDate(iso: string) {
 
 export function failureText(f: { classification: string; message: string; retryAfter?: string | null } | null | undefined): string | null {
   if (!f) return null;
+  if (f.classification === "invalid_output") return "The reviewer returned unusable feedback. Your draft is saved. Please try again.";
   let t = f.message || f.classification;
   if (f.retryAfter && !t.includes("Retry after")) {
     if (/^\d+$/.test(f.retryAfter)) t += ` Retry after ${f.retryAfter} seconds.`;
