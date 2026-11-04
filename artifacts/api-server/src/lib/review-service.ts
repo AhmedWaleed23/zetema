@@ -23,7 +23,7 @@ export async function reviewExplanation(id: string, authorId: string) {
     const { rows } = await client.query("SELECT * FROM explanations WHERE id=$1 AND author_id=$2 FOR UPDATE", [id, authorId]);
     const current = rows[0];
     if (!current || current.revision !== initial.revision || current.content !== initial.content) throw new AppError(409, "Draft changed. Save and review the current revision.");
-    if (current.state === "reviewing" && Date.now() - new Date(current.review_started_at).getTime() < 90000) {
+    if (current.state === "reviewing" && Date.now() - new Date(current.review_started_at).getTime() < 180000) {
       throw new AppError(409, "A review is already in progress.");
     }
     if (!cached[0]) {

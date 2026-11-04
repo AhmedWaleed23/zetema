@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { pool } from "@workspace/db";
-import { assessReview, eligible, QuoteValidationError, normalizeQuote } from "../src/lib/review-policy";
+import { assessReview, eligible, QuoteValidationError, normalizeQuote, applyQuoteRepair, sameAssessmentExceptQuotes } from "../src/lib/review-policy";
 import { AppError, requestReview, UNUSABLE_FEEDBACK } from "../src/lib/openrouter";
 import { saveExplanation, ownExplanation } from "../src/lib/explanation-store";
 import { reviewExplanation, publishExplanation } from "../src/lib/review-service";
@@ -12,6 +12,7 @@ const base = {
   uncertainty:false, uncertainty_reason:"", reference_issue:false,
 };
 const withQuote = (quote: string) => ({...base,evidence:[{...base.evidence[0],quote}]});
+const patch = {replacements:[{path:"evidence.0.quote",quote:base.evidence[0].quote}]};
 const output = (assessment: unknown) => ({output:assessment,model:"fixture:free",usage:{cost:0}});
 const isUnusable = (e: unknown) => e instanceof AppError && e.classification === "invalid_output" && e.message === UNUSABLE_FEEDBACK;
 
@@ -36,7 +37,7 @@ async function unitChecks() {
     if (calls === 1) return output(fabricated);
     assert.deepEqual((data as any).validation_errors,["evidence.0.quote"]);
     assert.deepEqual((data as any).original_assessment,fabricated);
-    return output(base);
+    return output(patch);
   });
   assert.equal(calls,2);
   assert.equal(successful.review.combined,80);
@@ -57,8 +58,9 @@ async function unitChecks() {
   }),isUnusable);
   calls = 0;
   const rejected = await requestReview("p","r",original,undefined,async () => {
-    calls++; return output(calls === 1 ? material : {...material,
-      evidence:base.evidence, material_errors:[{...material.material_errors[0],quote:"x(x − 1) = 0"}]});
+    calls++; return output(calls === 1 ? material : {replacements:[
+      ...patch.replacements,{path:"material_errors.0.quote",quote:"x(x − 1) = 0"},
+    ]});
   });
   assert.equal(eligible(rejected.review,false),false,"Repair never removes a material-error publication block");
   calls = 0;
@@ -78,6 +80,20 @@ async function unitChecks() {
     fail:async () => {assert.fail("No repair was reserved");},
   },async () => {calls++;return output(fabricated);}),isUnusable);
   assert.equal(calls,1,"Repair requires its own application budget");
+  const repaired = applyQuoteRepair(fabricated,["evidence.0.quote"],patch);
+  assert.equal(sameAssessmentExceptQuotes(fabricated,repaired),true);
+  assert.equal(fabricated.evidence[0].quote,"The roots are zero and one.","Original response is immutable");
+  assert.throws(() => applyQuoteRepair(fabricated,["evidence.0.quote"],{...patch,correctness:5}));
+  assert.throws(() => applyQuoteRepair(fabricated,["evidence.0.quote"],{replacements:[{path:"correctness",quote:"5"}]}));
+  assert.throws(() => applyQuoteRepair(fabricated,["evidence.0.quote"],{replacements:[]}));
+  assert.throws(() => applyQuoteRepair(fabricated,["evidence.0.quote","evidence.1.quote"],{replacements:[
+    ...patch.replacements,...patch.replacements,
+  ]}));
+  const latex = String.raw`For $x>0$, the derivative of $\sqrt{x}$ is $\frac{1}{2\sqrt{x}}$.`;
+  const latexQuote = String.raw`$\frac{1}{2\sqrt{x}}$`;
+  const latexFeedback = applyQuoteRepair(fabricated,["evidence.0.quote"],
+    {replacements:[{path:"evidence.0.quote",quote:latexQuote}]});
+  assert.equal(eligible(assessReview(latexFeedback,latex,"fixture"),false),true);
   console.info("PASS LaTeX/Unicode/line-break quotations, symbol-preserving normalization, strict repair bounds and immutable assessment");
 }
 
@@ -120,7 +136,8 @@ async function serviceChecks() {
           (scenario === "revision-changes-during-repair" && attempt === 2)) {
           await saveExplanation(problem,author,`${original}\nNew saved revision.`,1);
         }
-        return scenario !== "repair-fails" && attempt === 2 ? base : withQuote("invented quotation");
+        return attempt === 2 ? {replacements:[{path:"evidence.0.quote",
+          quote:scenario === "repair-fails" ? "still invented" : base.evidence[0].quote}]} : withQuote("invented quotation");
       };
       if (scenario === "repair-succeeds") {
         const result = await reviewExplanation(draft.id,author);

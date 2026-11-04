@@ -462,3 +462,6 @@
 @media (prefers-reduced-motion: reduce) { .rise { animation: none; } }
 .cl-formFieldInput::placeholder { color: hsl(230 12% 52%); opacity: 1; }
 .cl-formButtonPrimary:hover { background: hsl(243 75% 44%) !important; }
+
+math-field.equation-field { display: block; width: 100%; min-height: 3.25rem; font-size: 1.5rem; padding: .35rem .5rem; border: 0; outline: none; background: transparent; color: hsl(var(--foreground)); --caret-color: hsl(var(--primary)); --selection-background-color: hsl(var(--accent)); --contains-highlight-background-color: hsl(var(--accent) / .6); --primary: hsl(var(--primary)); }
+math-field.equation-field::part(menu-toggle) { display: none; }

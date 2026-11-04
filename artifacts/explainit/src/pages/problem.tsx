@@ -6,12 +6,14 @@ import {
   saveDraft, reviewExplanation, publishExplanation, shareProblem, type Explanation, type ProblemDetail,
   getGetRewardsQueryKey, getGetLeaderboardQueryKey,
 } from "@workspace/api-client-react";
-import { AlertTriangle, ArrowLeft, BookOpen, Flag, Globe2, HelpCircle, Loader2, Lock, Save, Send, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, Flag, Sigma, Globe2, HelpCircle, Loader2, Lock, Save, Send, ShieldCheck } from "lucide-react";
 import { CommunityExplanations, ReportDialog } from "@/components/community";
 import { PREFILL_KEY } from "@/pages/submit";
 import { SolutionView, CheckedBadge } from "@/components/solution-view";
 import { ReviewPanel } from "@/components/review-panel";
 import { MathContent } from "@/components/math-content";
+import { EquationDialog } from "@/components/equation-dialog";
+import { insertEquation, type Selection } from "@/lib/equation-insert";
 import { StatePill } from "@/components/state-pill";
 import { useAiStatus } from "@/components/ai-status";
 import { errMessage, errStatus, failureText, formatDate, invalidateAll, stateMeta } from "@/lib/explain";
@@ -36,6 +38,30 @@ export default function ProblemPage() {
   });
   const ai = useAiStatus();
   const draft = data?.draft ?? null;
+
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const selRef = useRef<Selection | null>(null);
+  const [eqOpen, setEqOpen] = useState(false);
+  const [eqError, setEqError] = useState<string | null>(null);
+  useEffect(() => { setEqOpen(false); setEqError(null); selRef.current = null; }, [id]);
+  const restoreCaret = (pos?: number) => requestAnimationFrame(() => {
+    const t = textareaRef.current; if (!t || t.disabled) return;
+    t.focus();
+    const sel = pos !== undefined ? { start: pos, end: pos } : selRef.current;
+    if (sel) t.setSelectionRange(sel.start, sel.end);
+  });
+  const openEquation = () => {
+    const t = textareaRef.current;
+    selRef.current = t ? { start: t.selectionStart, end: t.selectionEnd } : { start: content.length, end: content.length };
+    setEqError(null); setEqOpen(true);
+  };
+  const closeEquation = (o: boolean) => { if (o) return; setEqOpen(false); setEqError(null); restoreCaret(); };
+  const acceptEquation = (latex: string, display: boolean) => {
+    const r = insertEquation(content, selRef.current, latex, display, MAX);
+    if (!r.ok) { setEqError(r.reason === "too_long" ? `This would exceed the ${MAX.toLocaleString()} character limit by ${r.overBy?.toLocaleString()}. Shorten the equation or your text.` : "Write an equation first."); return; }
+    setContent(r.value); if (notice?.tone === "ok") setNotice(null);
+    setEqOpen(false); setEqError(null); restoreCaret(r.caret);
+  };
 
   const initFor = useRef<string | null>(null);
   useEffect(() => {
@@ -150,8 +176,8 @@ export default function ProblemPage() {
         )}
       </header>
 
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-        <div className="space-y-6 lg:sticky lg:top-24 lg:self-start">
+      <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <div className="min-w-0 space-y-6 lg:sticky lg:top-24 lg:self-start">
           <SolutionView problem={problem} />
           {!problem.checked && <p className="text-xs text-muted-foreground">AI-generated solutions are not manually checked examples and can contain mistakes.</p>}
           <button type="button" onClick={() => setReportRef(true)} data-testid="button-report-reference" className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted-foreground hover:text-destructive"><Flag className="h-4 w-4" aria-hidden />Report an error in this solution</button>
@@ -171,17 +197,24 @@ export default function ProblemPage() {
             <ul className="mt-3 grid gap-1.5 text-sm sm:grid-cols-3">
               {["Why does this method apply?", "Why do the key steps work?", "Which assumptions matter?"].map((p) => <li key={p} className="rounded-xl bg-accent/70 px-3 py-2 text-accent-foreground">{p}</li>)}
             </ul>
-            <label htmlFor="explanation" className="sr-only">Your explanation</label>
-            <textarea id="explanation" data-testid="input-explanation" value={content} maxLength={MAX} disabled={publish.isPending}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="explanation" className="text-sm font-semibold">Your explanation <span className="font-normal text-muted-foreground">(source text)</span></label>
+              <button type="button" onClick={openEquation} disabled={publish.isPending} data-testid="button-insert-equation"
+                className="inline-flex items-center gap-1.5 rounded-full border bg-background px-3 py-1.5 text-sm font-semibold transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground disabled:opacity-50">
+                <Sigma className="h-4 w-4" aria-hidden />Insert equation
+              </button>
+            </div>
+            <textarea ref={textareaRef} id="explanation" data-testid="input-explanation" value={content} maxLength={MAX} disabled={publish.isPending}
               onChange={(e) => { setContent(e.target.value); if (notice?.tone === "ok") setNotice(null); }}
               onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); if (dirty && content.trim()) save.mutate(content); } }}
               rows={11} placeholder="Start with what the problem asks, then walk through why each step is allowed..."
-              className="mt-4 w-full resize-y rounded-2xl border bg-background p-4 leading-relaxed outline-none focus:border-primary" />
-            <details className="mt-3 rounded-xl border bg-background p-3" data-testid="explanation-preview">
-              <summary className="cursor-pointer text-sm font-semibold">Rendered preview</summary>
-              <p className="mt-2 text-xs text-muted-foreground">Use $...$ for inline maths, $$...$$ for display maths, and backticks for code. Preview does not change your saved text.</p>
+              className="mt-2 w-full resize-y rounded-2xl border bg-background p-4 leading-relaxed outline-none focus:border-primary" />
+            <div className="mt-3 rounded-xl border bg-background p-3" data-testid="explanation-preview" aria-labelledby="preview-h">
+              <p id="preview-h" className="text-sm font-semibold">Live preview</p>
+              <p className="mt-1 text-xs text-muted-foreground">Use $...$ for inline maths, $...$ for display maths, and backticks for code. Preview does not change your saved text.</p>
               <MathContent className="mt-3">{content || "Your explanation preview will appear here."}</MathContent>
-            </details>
+            </div>
+            <EquationDialog open={eqOpen} onOpenChange={closeEquation} onInsert={acceptEquation} error={eqError} />
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               <span aria-live="polite" data-testid="text-save-state">{dirty ? "Unsaved changes. Save before reviewing." : draft ? `Saved · revision ${draft.revision} · ${formatDate(draft.updatedAt)}` : "Not saved yet"}</span>
               <span>{content.length.toLocaleString()} / {MAX.toLocaleString()}</span>

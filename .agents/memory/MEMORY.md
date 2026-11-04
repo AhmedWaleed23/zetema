@@ -1,3 +1,3 @@
 - [Clerk package maturity](clerk-package-maturity.md) — compatible Clerk packages can be blocked by release-age policy; keep the safety policy intact.
 - [Free inference diagnosis](free-provider-diagnostics.md) — distinguish provider throttling from daily exhaustion; strict schema support changed live review reliability.
-- [Math renderer compatibility](math-renderer-compatibility.md) — keep KaTeX CSS aligned with the Markdown renderer's KaTeX version.
+- [Math renderer compatibility](math-renderer-compatibility.md) — align KaTeX runtime/CSS versions; account for MathLive's keyboard overlay in phone dialogs.

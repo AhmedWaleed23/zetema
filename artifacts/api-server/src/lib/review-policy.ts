@@ -38,6 +38,31 @@ export function sameAssessmentExceptQuotes(a: ReviewerResult, b: ReviewerResult)
   });
   return JSON.stringify(omitQuotes(a)) === JSON.stringify(omitQuotes(b));
 }
+export function quoteRepairSchema(paths: string[]) {
+  if (!paths.length || paths.some(path => !/^(evidence|material_errors)\.\d+\.quote$/.test(path))) {
+    throw new Error("Invalid quote repair paths.");
+  }
+  return z.object({
+    replacements: z.array(z.object({
+      path: z.enum(paths as [string, ...string[]]), quote: z.string().min(1).max(240),
+    }).strict()).length(paths.length),
+  }).strict();
+}
+export function applyQuoteRepair(original: ReviewerResult, paths: string[], raw: unknown) {
+  const { replacements } = quoteRepairSchema(paths).parse(raw);
+  if (new Set(replacements.map(r => r.path)).size !== paths.length) {
+    throw new Error("Duplicate quote repair path.");
+  }
+  // Schema parsing clones the assessment; never change the original response.
+  const repaired = reviewerSchema.parse(original);
+  for (const replacement of replacements) {
+    const [field, index] = replacement.path.split(".");
+    const item = repaired[field as "evidence" | "material_errors"][Number(index)];
+    if (!item) throw new Error("Quote repair target is missing.");
+    item.quote = replacement.quote;
+  }
+  return repaired;
+}
 export function assessReview(raw: unknown, content: string, model: string, maxQuoteLength = 2000) {
   const result = reviewerSchema.parse(raw);
   const paths = invalidQuotePaths(result, content, maxQuoteLength);

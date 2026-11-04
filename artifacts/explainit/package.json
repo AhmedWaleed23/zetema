@@ -8,6 +8,7 @@
     "build": "vite build --config vite.config.ts",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test-equations": "esbuild tests/equation-insert.ts --bundle --platform=node --format=esm --outfile=generated-artifacts/equation-check.mjs && node generated-artifacts/equation-check.mjs",
     "verify-math": "esbuild tests/math-content.tsx --bundle --jsx=automatic --platform=node --format=esm --packages=external --outfile=generated-artifacts/math-check.mjs && node generated-artifacts/math-check.mjs"
   },
   "devDependencies": {
@@ -80,6 +81,7 @@
   },
   "dependencies": {
     "katex": "^0.16.47",
+    "mathlive": "0.109.0",
     "react-markdown": "^10.1.0",
     "rehype-katex": "^7.0.1",
     "remark-math": "^6.0.0",
