@@ -5,6 +5,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ExplanationState } from './explanationState';
+import type { Failure } from './failure';
 import type { Review } from './review';
 
 export interface Explanation {
@@ -14,6 +15,11 @@ export interface Explanation {
   content: string;
   revision: number;
   state: ExplanationState;
+  failure?: Failure | null;
+  helpfulCount?: number;
+  viewerHelpful?: boolean;
+  canVote?: boolean;
+  underReview?: boolean;
   updatedAt: string;
   authorName: string;
   review: Review | null;

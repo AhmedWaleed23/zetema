@@ -42,6 +42,10 @@ export interface Problem {
   solutionVersion: number;
   exampleExplanation: string;
   publishedCount: number;
+  shared?: boolean;
+  isOwner?: boolean;
+  uncertainty?: boolean;
+  uncertaintyReason?: string;
 }
 
 export interface Evidence {
@@ -80,9 +84,17 @@ export const ExplanationState = {
   reviewing: 'reviewing',
   revision_needed: 'revision_needed',
   review_uncertain: 'review_uncertain',
+  review_unavailable: 'review_unavailable',
   eligible: 'eligible',
   published: 'published',
 } as const;
+
+export interface Failure {
+  classification: string;
+  message: string;
+  /** @nullable */
+  retryAfter?: string | null;
+}
 
 export interface Explanation {
   id: string;
@@ -91,6 +103,11 @@ export interface Explanation {
   content: string;
   revision: number;
   state: ExplanationState;
+  failure?: Failure | null;
+  helpfulCount?: number;
+  viewerHelpful?: boolean;
+  canVote?: boolean;
+  underReview?: boolean;
   updatedAt: string;
   authorName: string;
   review: Review | null;
@@ -107,5 +124,110 @@ export interface DraftInput {
   content: string;
   /** @minimum 0 */
   expectedRevision: number;
+}
+
+export type ImageInputContentType = typeof ImageInputContentType[keyof typeof ImageInputContentType];
+
+
+export const ImageInputContentType = {
+  'image/jpeg': 'image/jpeg',
+  'image/png': 'image/png',
+} as const;
+
+export interface ImageInput {
+  /**
+     * @minimum 1
+     * @maximum 5242880
+     */
+  size: number;
+  contentType: ImageInputContentType;
+}
+
+export interface ImageReservation {
+  id: string;
+  uploadURL: string;
+}
+
+export interface Transcription {
+  /** @maxLength 12000 */
+  problem_text: string;
+  /**
+     * @maxItems 20
+     * @items.maxLength 1000
+     */
+  ambiguities: string[];
+  needs_confirmation: true;
+}
+
+export interface ConfirmationInput {
+  /**
+     * @minLength 10
+     * @maxLength 12000
+     */
+  text: string;
+  confirmed: true;
+  uploadId?: string;
+}
+
+export interface Duplicate {
+  id: string;
+  title: string;
+}
+
+export interface Submission {
+  id: string;
+  text: string;
+  duplicates: Duplicate[];
+}
+
+export interface HelpfulInput {
+  helpful: boolean;
+  /** @minimum 1 */
+  revision: number;
+}
+
+export interface ReportInput {
+  problemId: string;
+  explanationId?: string;
+  /** @minimum 1 */
+  revision?: number;
+  /**
+     * @minLength 10
+     * @maxLength 2000
+     */
+  reason: string;
+}
+
+export interface ActionResult {
+  message: string;
+}
+
+export interface Rewards {
+  id: string;
+  name: string;
+  xp: number;
+  publicationXp: number;
+  voteXp: number;
+  level: number;
+  progress: number;
+  badges: string[];
+}
+
+export interface UsageGroup {
+  kind: string;
+  model: string;
+  status: string;
+  classification: string;
+  requests: number;
+  cacheHits: number;
+  /** @nullable */
+  totalTokens: number | null;
+  /** @nullable */
+  reasoningTokens: number | null;
+}
+
+export interface Diagnostics {
+  costNote: string;
+  groups: UsageGroup[];
 }
 

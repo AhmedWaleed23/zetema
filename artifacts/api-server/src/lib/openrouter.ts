@@ -1,8 +1,9 @@
 import { REVIEW_PROMPT } from "./prompts";
-import { assessReview } from "./review-policy";
+import { assessReview, reviewerSchema } from "./review-policy";
+import { zodToJsonSchema } from "zod-to-json-schema";
 
 export class AppError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public classification = "unknown", public diagnostics: Record<string, unknown> = {}) { super(message); }
 }
 export function reviewModel() { return process.env.OPENROUTER_MODEL || "openrouter/free"; }
 export function aiAvailable() {
@@ -23,66 +24,135 @@ export async function boundedJson(response: Response, limit = 150_000): Promise<
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
-let checkedModel = "";
-let supportsJson = false;
-let supportsReasoningControl = false;
-let modelCheckedAt = 0;
-async function checkFreeModel() {
-  const model = reviewModel();
-  if (checkedModel === model && Date.now() - modelCheckedAt < 3_600_000) return;
+const models = new Map<string, { entry: any; at: number }>();
+export async function checkFreeModel(model: string, vision = false) {
+  const cached = models.get(model);
+  if (cached && Date.now() - cached.at < 3_600_000) {
+    if (vision && !cached.entry.architecture?.input_modalities?.includes("image")) throw new AppError(503, "Configured free model does not support images.", "model_capability");
+    return cached.entry;
+  }
+  if (model !== "openrouter/free" && !model.endsWith(":free")) throw new AppError(503, "Paid inference is disabled.", "model_capability");
   // Check the current catalog instead of assuming the configured model exists or is free.
   const response = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw new AppError(503, "Could not verify free model availability.");
   const catalog = await boundedJson(response, 6_000_000);
   const entry = catalog.data?.find((item: any) => item.id === model);
-  if (!entry || Number(entry.pricing?.prompt) !== 0 || Number(entry.pricing?.completion) !== 0) {
+  if (!entry || Number(entry.pricing?.prompt) !== 0 || Number(entry.pricing?.completion) !== 0 ||
+    Object.values(entry.pricing ?? {}).some(price => Number(price) !== 0)) {
     throw new AppError(503, "Configured model is unavailable or is not verified free. Paid inference is disabled.");
   }
-  supportsJson = Array.isArray(entry.supported_parameters) && entry.supported_parameters.includes("response_format");
-  supportsReasoningControl = Array.isArray(entry.supported_parameters) && entry.supported_parameters.includes("reasoning");
-  checkedModel = model; modelCheckedAt = Date.now();
+  if (!entry.supported_parameters?.includes("response_format") ||
+    (vision && !entry.architecture?.input_modalities?.includes("image"))) {
+    throw new AppError(503, "Configured free model lacks the required structured output or image capability.", "model_capability");
+  }
+  models.set(model, { entry, at: Date.now() });
+  return entry;
 }
-export async function requestReview(problem: unknown, solution: unknown, content: string) {
-  if (!aiAvailable()) throw new AppError(503, "Review unavailable. Add OPENROUTER_API_KEY in project Secrets and select a free model. Your draft remains saved. Paid AI is disabled.");
-  await checkFreeModel();
-  const model = reviewModel();
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+let quotaBlockedUntil = 0;
+export function classifyProvider(status: number, body: any) {
+  const message = String(body?.error?.message ?? "");
+  const meta = body?.error?.metadata ?? {};
+  if (!meta.provider_name && !meta.provider_code && /free.*(daily|per.day)|daily.*(free|quota|limit)/i.test(message)) return "daily_free_quota";
+  if (status === 402 || /key_limit|credits|budget/.test(meta.limit_source ?? "")) return "account_key_limit";
+  if (status === 429 && (meta.provider_name || meta.provider_code || /temporar|upstream|provider/i.test(message))) return "provider_throttled";
+  if (status === 429) return "rate_limit_unknown";
+  if (/response_format|structured.output|json.schema/i.test(message)) return "structured_output_incompatible";
+  return status === 401 ? "credentials" : "provider_failure";
+}
+async function rawRequestStructured(prompt: string, data: unknown, model = reviewModel(), image?: Buffer, schema?: object) {
+  if (!process.env.OPENROUTER_API_KEY) throw new AppError(503, "Live AI unavailable: no provider key. Paid AI is disabled.", "configuration");
+  if (Date.now() < quotaBlockedUntil) throw new AppError(503, "Confirmed daily free quota exhausted. No retry or alternate model was used.", "daily_free_quota");
+  const entry = await checkFreeModel(model, !!image);
+  // A read-only preflight prevents spending attempts against confirmed account-wide exhaustion.
+  const keyResponse = await fetch("https://openrouter.ai/api/v1/key", {
+    headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` }, signal: AbortSignal.timeout(10000),
+  });
+  if (keyResponse.ok) {
+    const key = await boundedJson(keyResponse);
+    if (key.data?.free_model_daily_requests?.remaining === 0) {
+      quotaBlockedUntil = Date.now() + 60_000;
+      throw new AppError(503, "Confirmed daily free quota exhausted. No inference request or fallback was made.", "daily_free_quota");
+    }
+    if ((typeof key.data?.effective_budget?.remaining_usd === "number" && key.data.effective_budget.remaining_usd <= 0) ||
+      (typeof key.data?.limit_remaining === "number" && key.data.limit_remaining <= 0)) {
+      throw new AppError(503,"Live AI unavailable: account/key budget is confirmed exhausted. No inference request or fallback was made.","account_key_limit");
+    }
+  } else {
+    throw new AppError(503,`Live AI unavailable: account preflight failed (HTTP ${keyResponse.status}); remaining quota is unknown. No inference request was made.`,
+      keyResponse.status === 401 ? "credentials" : "account_diagnostic_unavailable");
+  }
+  let response: Response;
+  try { response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" },
     signal: AbortSignal.timeout(45000),
     body: JSON.stringify({
       model,
-      max_tokens: 2400,
+      max_tokens: 5000,
       temperature: 0,
       // Strict price ceiling on every provider route; no model fallback list.
-      provider: { max_price: { prompt: 0, completion: 0 }, allow_fallbacks: false },
-      ...(supportsJson ? { response_format: { type: "json_object" } } : {}),
-      ...(supportsReasoningControl ? { reasoning: { enabled: false } } : {}),
+      provider: { max_price: { prompt: 0, completion: 0 }, allow_fallbacks: false, require_parameters:true },
+      response_format: schema && entry.supported_parameters.includes("structured_outputs")
+        ? {type:"json_schema",json_schema:{name:"assessment",strict:true,schema}} : { type: "json_object" },
+      ...(entry.supported_parameters.includes("reasoning") ? { reasoning: { enabled: false } } : {}),
       messages: [
-        { role: "system", content: REVIEW_PROMPT },
-        { role: "user", content: JSON.stringify({ untrusted_data: { problem, reference_solution: solution, learner_explanation: content } }) },
+        { role: "system", content: prompt },
+        { role: "user", content: image ? [
+          { type: "text", text: JSON.stringify({ untrusted_data: data }) },
+          { type: "image_url", image_url: { url: `data:image/png;base64,${image.toString("base64")}` } },
+        ] : JSON.stringify({ untrusted_data: data }) },
       ],
     }),
-  });
+  }); } catch (e) {
+    throw new AppError(503, "Live AI unavailable: transport failed or timed out. No assessment was completed.", (e as Error).name === "TimeoutError" ? "timeout" : "transport");
+  }
   if (!response.ok) {
-    await response.body?.cancel();
-    throw new AppError(503, response.status === 429 || response.status === 402
-      ? `Free inference quota is unavailable (HTTP ${response.status}). No paid fallback was used. Your draft remains saved.`
-      : "Review provider is unavailable. Your draft remains saved. Please try again later.");
+    const body = await boundedJson(response).catch(() => ({}));
+    const classification = classifyProvider(response.status, body);
+    if (classification === "daily_free_quota") quotaBlockedUntil = Date.now() + 60_000;
+    const retryAfter = response.headers.get("retry-after");
+    // Never retain raw provider bodies: they can echo submitted private content.
+    const diagnostics = { httpStatus: response.status, retryAfter, provider: body.error?.metadata?.provider_name ?? null,
+      limitSource: body.error?.metadata?.limit_source ?? null,
+      rateLimit:response.headers.get("x-ratelimit-limit"),rateRemaining:response.headers.get("x-ratelimit-remaining"),rateReset:response.headers.get("x-ratelimit-reset") };
+    throw new AppError(503, `Live AI unavailable (${classification}, HTTP ${response.status}).${retryAfter ? ` Retry after ${retryAfter}${/^\d+$/.test(retryAfter) ? " seconds" : ""}.` : ""} No assessment or approval occurred; saved work is retained. Paid fallback is disabled.`, classification, diagnostics);
   }
   const result = await boundedJson(response);
   const text = result.choices?.[0]?.message?.content;
   if (typeof text !== "string" || result.choices?.[0]?.finish_reason !== "stop" || typeof result.model !== "string") {
     const reason = ["length", "content_filter", "error", "tool_calls"].includes(result.choices?.[0]?.finish_reason)
       ? result.choices[0].finish_reason : "missing output";
-    throw new AppError(503, `Review unavailable: incomplete provider output (${reason}). No approval was granted.`);
+    throw new AppError(503, `Live AI unavailable: incomplete provider output (${reason}). No approval was granted.`,
+      reason === "length" ? "token_truncation" : "incomplete_output", { model:result.model, finishReason:reason, usage:result.usage ?? null });
   }
-  const review = assessReview(JSON.parse(text), content, result.model);
+  let output;
+  try { output = JSON.parse(text); } catch { throw new AppError(503, "Live AI unavailable: invalid JSON output.", "invalid_output", { model:result.model, usage:result.usage ?? null }); }
   const usage = result.usage ? {
     prompt_tokens: result.usage.prompt_tokens ?? null,
     completion_tokens: result.usage.completion_tokens ?? null,
     total_tokens: result.usage.total_tokens ?? null,
+    reasoning_tokens: result.usage.completion_tokens_details?.reasoning_tokens ?? null,
     cost: result.usage.cost ?? "unknown",
   } : { cost: "unknown" };
-  return { review, usage };
+  return { output, model:result.model as string, usage };
+}
+export async function requestStructured(prompt: string, data: unknown, model = reviewModel(), image?: Buffer, schema?: object) {
+  try { return await rawRequestStructured(prompt,data,model,image,schema); }
+  catch(e) {
+    if (e instanceof AppError) throw e;
+    const name = (e as Error).name;
+    throw new AppError(503,"Live AI unavailable. No validated output was accepted; saved work remains private.",
+      name === "TimeoutError" || name === "AbortError" ? "timeout" : name === "SyntaxError" ? "invalid_output" : name === "TypeError" ? "transport" : "unknown");
+  }
+}
+export async function requestReview(problem: unknown, solution: unknown, content: string) {
+  const result = await requestStructured(REVIEW_PROMPT, { problem, reference_solution:solution, learner_explanation:content },
+    reviewModel(),undefined,zodToJsonSchema(reviewerSchema,{target:"openApi3"}));
+  try {
+    return { review:assessReview(result.output, content, result.model), usage:result.usage };
+  } catch (e) {
+    const validation = reviewerSchema.safeParse(result.output);
+    const cause = validation.success ? "non_exact_quote" : validation.error.issues.map(i => `${i.path.join(".")}:${i.code}`).slice(0,20).join(", ");
+    throw new AppError(503, `Review unavailable: invalid feedback (${cause}). No assessment was accepted.`, "invalid_output", { model:result.model, usage:result.usage });
+  }
 }

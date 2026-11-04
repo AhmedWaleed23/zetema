@@ -1,18 +1,20 @@
 import { createHash, randomUUID } from "node:crypto";
 import { pool } from "@workspace/db";
 import { ownExplanation, visibleProblem, presentExplanation } from "./explanation-store";
-import { AppError, aiAvailable, reviewModel, requestReview } from "./openrouter";
+import { AppError, reviewModel, requestReview } from "./openrouter";
 import { RUBRIC_VERSION, assessReview, eligible } from "./review-policy";
+import { failInference } from "./inference-budget";
 
 export async function reviewExplanation(id: string, authorId: string) {
   const initial = await ownExplanation(id, authorId);
   if (initial.content.trim().length < 20) throw new AppError(400, "Write an explanation of at least 20 characters before review.");
-  const problem = await visibleProblem(initial.problem_id);
+  const problem = await visibleProblem(initial.problem_id, authorId);
+  if (problem.data.uncertainty) throw new AppError(409,"Clarify the problem before requesting review. No complete reference solution is available.");
   const key = createHash("sha256").update(JSON.stringify([
     authorId, problem.id, problem.solution_version, problem.data, initial.content, RUBRIC_VERSION, reviewModel(),
   ])).digest("hex");
-  const { rows: cached } = await pool.query("SELECT review FROM review_cache WHERE key=$1", [key]);
-  if (!cached[0] && !aiAvailable()) throw new AppError(503, "Review unavailable. Configure OPENROUTER_API_KEY in Secrets. Your draft is saved; paid AI is disabled.");
+  const { rows: cached } = await pool.query(`SELECT review FROM review_cache WHERE key=$1
+    AND NOT EXISTS(SELECT 1 FROM reports WHERE explanation_id=$2 AND revision=$3 AND resolved_at IS NULL)`, [key,id,initial.revision]);
   const requestId = randomUUID();
   const client = await pool.connect();
   try {
@@ -31,10 +33,10 @@ export async function reviewExplanation(id: string, authorId: string) {
         count(*) FILTER (WHERE author_id=$1 AND created_at>now()-interval '1 minute')::int AS recent
         FROM inference_requests WHERE created_at>now()-interval '1 day' AND NOT cache_hit`, [authorId]);
       if (limits[0].personal >= 20 || limits[0].total >= 100 || limits[0].recent >= 2) {
-        throw new AppError(429, "Review limit reached. Try later; your draft remains saved.");
+        throw new AppError(429, "Application review limit reached. Try later; your draft remains saved.", "application_rate_limit");
       }
     }
-    await client.query("UPDATE explanations SET state='reviewing',review=NULL,review_started_at=now() WHERE id=$1", [id]);
+    await client.query("UPDATE explanations SET state='reviewing',review=NULL,failure=NULL,review_started_at=now() WHERE id=$1", [id]);
     await client.query("INSERT INTO inference_requests(id,author_id,status,model,cache_hit) VALUES($1,$2,'pending',$3,$4)",
       [requestId, authorId, reviewModel(), !!cached[0]]);
     await client.query("COMMIT");
@@ -69,7 +71,7 @@ export async function reviewExplanation(id: string, authorId: string) {
       const staleSolution = p.solution_version !== initial.solution_version;
       const state = staleSolution || review.uncertainty || review.reference_issue
         ? "review_uncertain" : eligible(review, p.flagged) ? "eligible" : "revision_needed";
-      const changed = await finish.query(`UPDATE explanations SET state=$1,review=$2,review_started_at=NULL,updated_at=now()
+      const changed = await finish.query(`UPDATE explanations SET state=$1,review=$2,review_started_at=NULL,review_completed_at=now(),updated_at=now()
         WHERE id=$3 AND author_id=$4 AND revision=$5 AND state='reviewing'
         RETURNING id`, [state, JSON.stringify(review), id, authorId, initial.revision]);
       await finish.query("UPDATE inference_requests SET status=$2, model=$3,usage=$4 WHERE id=$1",
@@ -80,9 +82,11 @@ export async function reviewExplanation(id: string, authorId: string) {
     finally { finish.release(); }
     return presentExplanation(await ownExplanation(id, authorId));
   } catch (error) {
-    await pool.query(`UPDATE explanations SET state='review_uncertain',review=NULL,review_started_at=NULL
-      WHERE id=$1 AND author_id=$2 AND revision=$3 AND state='reviewing'`, [id, authorId, initial.revision]);
-    await pool.query("UPDATE inference_requests SET status='failed' WHERE id=$1 AND status='pending'", [requestId]);
+    const failure = error instanceof AppError ? { classification:error.classification, message:error.message, ...error.diagnostics } : { classification:"invalid_output", message:"Review unavailable: invalid or failed provider response. No assessment was completed." };
+    await pool.query(`UPDATE explanations SET state='review_unavailable',review=NULL,failure=$4,review_started_at=NULL
+      WHERE id=$1 AND author_id=$2 AND revision=$3 AND state='reviewing'`, [id, authorId, initial.revision, JSON.stringify(failure)]);
+    const {rows:pending} = await pool.query("SELECT status FROM inference_requests WHERE id=$1",[requestId]);
+    if (pending[0]?.status === "pending") await failInference(requestId,error);
     if (error instanceof AppError) throw error;
     throw new AppError(503, "Review unavailable: the provider failed or returned invalid feedback. Your draft remains saved; no approval was granted.");
   }
@@ -97,6 +101,8 @@ export async function publishExplanation(id: string, authorId: string) {
     const { rows } = await client.query("SELECT * FROM explanations WHERE id=$1 AND author_id=$2 FOR UPDATE", [id, authorId]);
     const current = rows[0]; const problem = ps[0];
     if (!current || !problem) throw new AppError(404, "Explanation not found.");
+    if (!problem.shared) throw new AppError(409,"Choose Share problem before publishing an explanation. Your saved review remains private.");
+    if (problem.data.uncertainty) throw new AppError(409,"Clarify this problem before publication.");
     if (!["eligible", "published"].includes(current.state) || !current.review ||
       current.solution_version !== problem.solution_version) {
       throw new AppError(409, "Save and pass review on the current solution before publishing.");
@@ -106,9 +112,23 @@ export async function publishExplanation(id: string, authorId: string) {
     if (rubricVersion !== RUBRIC_VERSION || !eligible(review, problem.flagged)) {
       throw new AppError(409, "This explanation is not eligible for publication.");
     }
-    const published = { content: current.content, revision: current.revision, review, solutionVersion: current.solution_version };
+    const {rows:unreviewedReports} = await client.query(`SELECT id FROM reports WHERE explanation_id=$1 AND revision=$2 AND resolved_at IS NULL
+      AND ( $3::timestamptz IS NULL OR created_at >= $3::timestamptz ) LIMIT 1`,[id,current.revision,current.review_completed_at]);
+    if (unreviewedReports.length) throw new AppError(409,"This version was reported after its assessment. Request a fresh review before publishing.");
+    const published = { content: current.content, revision: current.revision, review, solutionVersion: current.solution_version,
+      publishedAt:current.published?.revision === current.revision ? current.published.publishedAt : new Date().toISOString() };
+    if (current.published && current.published.revision !== current.revision) {
+      // Votes assess an immutable public snapshot, not unknown replacement text.
+      await client.query("DELETE FROM helpful_votes WHERE explanation_id=$1",[id]);
+    }
     await client.query("UPDATE explanations SET state='published',published=$1,updated_at=now() WHERE id=$2",
       [JSON.stringify(published), id]);
+    await client.query("UPDATE reports SET resolved_at=now() WHERE explanation_id=$1 AND revision=$2 AND created_at<$3",
+      [id,current.revision,current.review_completed_at]);
+    // Seed example text has no explanation row; genuine learner contributions on seeds qualify.
+    await client.query(`INSERT INTO publication_awards(author_id,problem_id,reasoning) VALUES($1,$2,$3)
+      ON CONFLICT(author_id,problem_id) DO UPDATE SET reasoning=GREATEST(publication_awards.reasoning,EXCLUDED.reasoning)`,
+      [authorId,problem.id,review.reasoning]);
     await client.query("COMMIT");
     return presentExplanation(await ownExplanation(id, authorId));
   } catch (error) { await client.query("ROLLBACK"); throw error; }

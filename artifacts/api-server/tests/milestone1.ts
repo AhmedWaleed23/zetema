@@ -8,12 +8,12 @@ import { aiAvailable, AppError } from "../src/lib/openrouter";
 async function main() {
   const base = {
     correctness: 4, reasoning: 4, clarity: 4, material_errors: [], strengths: [],
-    improvements: [], evidence: [], uncertainty: false, uncertainty_reason: "", reference_issue: false,
+    improvements: [], evidence: [{quote:"zero",criterion:"reasoning",comment:"Explains the zero product."}], uncertainty: false, uncertainty_reason: "", reference_issue: false,
   };
   const good = assessReview(base, "Because a zero product has a zero factor.", "unit-test");
   assert.equal(good.combined, 80);
   assert.equal(eligible(good, false), true);
-  const bad = assessReview({ ...base, correctness: 3, reasoning: 5, clarity: 5 }, "", "unit-test");
+  const bad = assessReview({ ...base, correctness: 3, reasoning: 5, clarity: 5 }, "zero", "unit-test");
   assert.equal(bad.combined, 80);
   assert.equal(eligible(bad, false), false);
   assert.equal(eligible({ ...good, uncertainty: true }, false), false);
@@ -41,7 +41,7 @@ async function main() {
   const problemId = `verification-${crypto.randomUUID()}`;
   try {
     await pool.query("INSERT INTO learners(id,name) VALUES($1,'Verification account'),($2,'Other verification account')", [author, other]);
-    await pool.query("INSERT INTO problems(id,data) VALUES($1,$2)", [problemId, JSON.stringify({title:"Verification only",text:"x²=x",steps:[],finalAnswer:"{0,1}"})]);
+    await pool.query("INSERT INTO problems(id,data,shared) VALUES($1,$2,true)", [problemId, JSON.stringify({title:"Verification only",text:"x²=x",steps:[],finalAnswer:"{0,1}"})]);
     const first = await saveExplanation(problemId, author, "A zero product must have a zero factor, giving zero and one.", 0);
     assert.equal(first.state, "draft");
     assert.equal(first.revision, 1);
@@ -78,6 +78,7 @@ async function main() {
     console.info("PASS SQL persistence, cross-account ownership, optimistic save conflicts, publication gates, duplicate publish, edit invalidation, old-publication retention, stale revision and solution-version checks");
     console.info("Live AI and real signed-in browser sessions were NOT tested by this script.");
   } finally {
+    await pool.query("DELETE FROM publication_awards WHERE problem_id=$1",[problemId]);
     await pool.query("DELETE FROM inference_requests WHERE author_id=ANY($1::text[])", [[author, other]]);
     await pool.query("DELETE FROM explanation_revisions WHERE explanation_id IN (SELECT id FROM explanations WHERE problem_id=$1)", [problemId]);
     await pool.query("DELETE FROM explanations WHERE problem_id=$1", [problemId]);

@@ -26,7 +26,8 @@ export const stateMeta: Record<ExplanationState, { label: string; tone: "neutral
   draft: { label: "Private draft", tone: "neutral", hint: "Only you can see this. Request a review when it covers the whole solution." },
   reviewing: { label: "Reviewing", tone: "info", hint: "The reviewer is reading your saved text." },
   revision_needed: { label: "Revision needed", tone: "warn", hint: "Not eligible yet. Use the feedback, edit, save, and review again." },
-  review_uncertain: { label: "Review uncertain", tone: "warn", hint: "The reviewer abstained or flagged the reference solution, so this stays private." },
+  review_uncertain: { label: "Review uncertain", tone: "warn", hint: "The reviewer completed an assessment but abstained or flagged the reference solution, so this stays private." },
+  review_unavailable: { label: "Review unavailable", tone: "warn", hint: "No assessment was made. The reviewer could not run, so nothing was scored. Your draft is saved; retry review when you choose." },
   eligible: { label: "Ready to publish", tone: "success", hint: "Passed the review gate. Nothing is shared until you choose Publish." },
   published: { label: "Published", tone: "success", hint: "Visible to signed-in learners on this problem." },
 };
@@ -41,4 +42,18 @@ export const toneClass = {
 export function formatDate(iso: string) {
   const d = new Date(iso);
   return isNaN(d.getTime()) ? "" : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+export function failureText(f: { classification: string; message: string; retryAfter?: string | null } | null | undefined): string | null {
+  if (!f) return null;
+  let t = f.message || f.classification;
+  if (f.retryAfter && !t.includes("Retry after")) {
+    if (/^\d+$/.test(f.retryAfter)) t += ` Retry after ${f.retryAfter} seconds.`;
+    else { const d = formatDate(f.retryAfter); t += d ? ` You can retry after ${d}.` : ""; }
+  }
+  return t;
+}
+
+export function invalidateAll(qc: { invalidateQueries: (o: { queryKey: readonly unknown[] }) => unknown }, keys: ReadonlyArray<readonly unknown[]>) {
+  keys.forEach((k) => qc.invalidateQueries({ queryKey: k }));
 }

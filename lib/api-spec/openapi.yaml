@@ -90,6 +90,124 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/Explanation" } }
+  /uploads:
+    post:
+      operationId: requestImageUpload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ImageInput" }
+      responses:
+        "200":
+          description: Private upload reservation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImageReservation" }
+  /uploads/{id}/transcribe:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: transcribeImage
+      responses:
+        "200":
+          description: Editable transcription requiring confirmation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Transcription" }
+  /submissions:
+    post:
+      operationId: confirmProblem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmationInput" }
+      responses:
+        "200":
+          description: Saved confirmed text with visible exact duplicate suggestions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Submission" }
+  /submissions/{id}/generate:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: generateSolution
+      responses:
+        "200":
+          description: Saved structured solution
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /problems/{id}/share:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: shareProblem
+      responses:
+        "200":
+          description: Explicitly shared problem
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /explanations/{id}/helpful:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: setHelpful
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HelpfulInput" }
+      responses:
+        "200":
+          description: Vote saved or undone
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActionResult" }
+  /reports:
+    post:
+      operationId: reportError
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportInput" }
+      responses:
+        "200":
+          description: Private report saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActionResult" }
+  /rewards:
+    get:
+      operationId: getRewards
+      responses:
+        "200":
+          description: Own authoritative rewards
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rewards" }
+  /leaderboard:
+    get:
+      operationId: getLeaderboard
+      responses:
+        "200":
+          description: Real activity only
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Rewards" } }
+  /diagnostics:
+    get:
+      operationId: getDiagnostics
+      responses:
+        "200":
+          description: Owner-only aggregate app inference usage, never content
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Diagnostics" }
 components:
   schemas:
     HealthStatus:
@@ -128,6 +246,10 @@ components:
         solutionVersion: { type: integer }
         exampleExplanation: { type: string }
         publishedCount: { type: integer }
+        shared: { type: boolean }
+        isOwner: { type: boolean }
+        uncertainty: { type: boolean }
+        uncertaintyReason: { type: string }
     Evidence:
       type: object
       required: [quote, criterion, comment]
@@ -168,7 +290,15 @@ components:
         problemTitle: { type: string }
         content: { type: string }
         revision: { type: integer }
-        state: { type: string, enum: [draft, reviewing, revision_needed, review_uncertain, eligible, published] }
+        state: { type: string, enum: [draft, reviewing, revision_needed, review_uncertain, review_unavailable, eligible, published] }
+        failure:
+          anyOf:
+            - { $ref: "#/components/schemas/Failure" }
+            - { type: "null" }
+        helpfulCount: { type: integer }
+        viewerHelpful: { type: boolean }
+        canVote: { type: boolean }
+        underReview: { type: boolean }
         updatedAt: { type: string }
         authorName: { type: string }
         review:
@@ -192,3 +322,103 @@ components:
       properties:
         content: { type: string, maxLength: 12000 }
         expectedRevision: { type: integer, minimum: 0 }
+    Failure:
+      type: object
+      required: [classification, message]
+      properties:
+        classification: { type: string }
+        message: { type: string }
+        retryAfter: { type: [string, "null"] }
+    ImageInput:
+      type: object
+      additionalProperties: false
+      required: [size, contentType]
+      properties:
+        size: { type: integer, minimum: 1, maximum: 5242880 }
+        contentType: { type: string, enum: [image/jpeg, image/png] }
+    ImageReservation:
+      type: object
+      required: [id, uploadURL]
+      properties:
+        id: { type: string }
+        uploadURL: { type: string }
+    Transcription:
+      type: object
+      additionalProperties: false
+      required: [problem_text, ambiguities, needs_confirmation]
+      properties:
+        problem_text: { type: string, maxLength: 12000 }
+        ambiguities: { type: array, maxItems: 20, items: { type: string, maxLength: 1000 } }
+        needs_confirmation: { type: boolean, enum: [true] }
+    ConfirmationInput:
+      type: object
+      additionalProperties: false
+      required: [text, confirmed]
+      properties:
+        text: { type: string, minLength: 10, maxLength: 12000 }
+        confirmed: { type: boolean, enum: [true] }
+        uploadId: { type: string }
+    Submission:
+      type: object
+      required: [id, text, duplicates]
+      properties:
+        id: { type: string }
+        text: { type: string }
+        duplicates: { type: array, items: { $ref: "#/components/schemas/Duplicate" } }
+    Duplicate:
+      type: object
+      required: [id, title]
+      properties:
+        id: { type: string }
+        title: { type: string }
+    HelpfulInput:
+      type: object
+      additionalProperties: false
+      required: [helpful, revision]
+      properties:
+        helpful: { type: boolean }
+        revision: { type: integer, minimum: 1 }
+    ReportInput:
+      type: object
+      additionalProperties: false
+      required: [problemId, reason]
+      properties:
+        problemId: { type: string }
+        explanationId: { type: string }
+        revision: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 10, maxLength: 2000 }
+    ActionResult:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+    Rewards:
+      type: object
+      required: [id, name, xp, publicationXp, voteXp, level, progress, badges]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        xp: { type: integer }
+        publicationXp: { type: integer }
+        voteXp: { type: integer }
+        level: { type: integer }
+        progress: { type: integer }
+        badges: { type: array, items: { type: string } }
+    Diagnostics:
+      type: object
+      required: [groups, costNote]
+      properties:
+        costNote: { type: string }
+        groups: { type: array, items: { $ref: "#/components/schemas/UsageGroup" } }
+    UsageGroup:
+      type: object
+      required: [kind, model, status, classification, requests, cacheHits, totalTokens, reasoningTokens]
+      properties:
+        kind: { type: string }
+        model: { type: string }
+        status: { type: string }
+        classification: { type: string }
+        requests: { type: integer }
+        cacheHits: { type: integer }
+        totalTokens: { type: [integer, "null"] }
+        reasoningTokens: { type: [integer, "null"] }

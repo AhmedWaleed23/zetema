@@ -5,15 +5,29 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './actionResult';
 export * from './appStatus';
+export * from './confirmationInput';
+export * from './diagnostics';
 export * from './draftInput';
+export * from './duplicate';
 export * from './evidence';
 export * from './explanation';
 export * from './explanationState';
+export * from './failure';
 export * from './healthStatus';
+export * from './helpfulInput';
+export * from './imageInput';
+export * from './imageInputContentType';
+export * from './imageReservation';
 export * from './materialError';
 export * from './problem';
 export * from './problemDetail';
 export * from './problemSubject';
+export * from './reportInput';
 export * from './review';
+export * from './rewards';
 export * from './step';
+export * from './submission';
+export * from './transcription';
+export * from './usageGroup';

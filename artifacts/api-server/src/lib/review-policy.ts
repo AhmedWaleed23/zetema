@@ -10,7 +10,7 @@ export const reviewerSchema = z.object({
   improvements: z.array(short).max(15),
   evidence: z.array(z.object({
     quote: short.min(1), criterion: z.enum(["correctness", "reasoning", "clarity"]), comment: short,
-  }).strict()).max(20),
+  }).strict()).min(1).max(20),
   uncertainty: z.boolean(), uncertainty_reason: short, reference_issue: z.boolean(),
 }).strict();
 export type ReviewerResult = z.infer<typeof reviewerSchema>;

@@ -13,6 +13,7 @@ export const ExplanationState = {
   reviewing: 'reviewing',
   revision_needed: 'revision_needed',
   review_uncertain: 'review_uncertain',
+  review_unavailable: 'review_unavailable',
   eligible: 'eligible',
   published: 'published',
 } as const;

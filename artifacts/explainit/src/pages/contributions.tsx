@@ -2,7 +2,7 @@ import { Link } from "wouter";
 import { useGetContributions, getGetContributionsQueryKey } from "@workspace/api-client-react";
 import { ArrowRight, PenLine } from "lucide-react";
 import { StatePill } from "@/components/state-pill";
-import { formatDate } from "@/lib/explain";
+import { failureText, formatDate } from "@/lib/explain";
 
 export default function Contributions() {
   const { data, isLoading, isError, refetch } = useGetContributions({ query: { queryKey: getGetContributionsQueryKey() } });
@@ -32,7 +32,9 @@ export default function Contributions() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2"><h2 className="font-display text-lg font-bold">{e.problemTitle}</h2><StatePill state={e.state} /></div>
                     <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{e.content}</p>
-                    <p className="mt-2 text-xs text-muted-foreground">Revision {e.revision} · {formatDate(e.updatedAt)}{e.review ? ` · Combined ${e.review.combined}/100` : ""}</p>
+                    {e.state === "review_unavailable" && <p className="mt-2 rounded-xl border border-warn bg-warn-soft px-3 py-2 text-xs text-warn" data-testid={`text-failure-${e.id}`}>No assessment made. {failureText(e.failure) ?? "The reviewer could not run."} Draft kept; retry from the problem page.</p>}
+                    {e.underReview && <p className="mt-2 text-xs font-semibold text-warn">Under review</p>}
+                    <p className="mt-2 text-xs text-muted-foreground">Revision {e.revision} · {formatDate(e.updatedAt)}{e.review && e.state !== "review_unavailable" ? ` · AI review ${e.review.combined}/100` : ""}{e.state === "published" ? ` · ${e.helpfulCount ?? 0} helpful` : ""}</p>
                   </div>
                   <ArrowRight className="h-5 w-5 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" aria-hidden />
                 </Link>

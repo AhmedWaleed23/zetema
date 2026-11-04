@@ -21,4 +21,8 @@ export interface Problem {
   solutionVersion: number;
   exampleExplanation: string;
   publishedCount: number;
+  shared?: boolean;
+  isOwner?: boolean;
+  uncertainty?: boolean;
+  uncertaintyReason?: string;
 }

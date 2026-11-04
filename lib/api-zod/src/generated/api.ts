@@ -36,7 +36,11 @@ export const ListProblemsResponseItem = zod.object({
   "flagged": zod.boolean(),
   "solutionVersion": zod.number().int(),
   "exampleExplanation": zod.string(),
-  "publishedCount": zod.number().int()
+  "publishedCount": zod.number().int(),
+  "shared": zod.boolean().optional(),
+  "isOwner": zod.boolean().optional(),
+  "uncertainty": zod.boolean().optional(),
+  "uncertaintyReason": zod.string().optional()
 })
 export const ListProblemsResponse = zod.array(ListProblemsResponseItem)
 
@@ -63,7 +67,11 @@ export const GetProblemResponse = zod.object({
   "flagged": zod.boolean(),
   "solutionVersion": zod.number().int(),
   "exampleExplanation": zod.string(),
-  "publishedCount": zod.number().int()
+  "publishedCount": zod.number().int(),
+  "shared": zod.boolean().optional(),
+  "isOwner": zod.boolean().optional(),
+  "uncertainty": zod.boolean().optional(),
+  "uncertaintyReason": zod.string().optional()
 }),
   "explanations": zod.array(zod.object({
   "id": zod.string(),
@@ -71,7 +79,16 @@ export const GetProblemResponse = zod.object({
   "problemTitle": zod.string(),
   "content": zod.string(),
   "revision": zod.number().int(),
-  "state": zod.enum(['draft', 'reviewing', 'revision_needed', 'review_uncertain', 'eligible', 'published']),
+  "state": zod.enum(['draft', 'reviewing', 'revision_needed', 'review_uncertain', 'review_unavailable', 'eligible', 'published']),
+  "failure": zod.union([zod.object({
+  "classification": zod.string(),
+  "message": zod.string(),
+  "retryAfter": zod.string().nullish()
+}),zod.null()]).optional(),
+  "helpfulCount": zod.number().int().optional(),
+  "viewerHelpful": zod.boolean().optional(),
+  "canVote": zod.boolean().optional(),
+  "underReview": zod.boolean().optional(),
   "updatedAt": zod.string(),
   "authorName": zod.string(),
   "review": zod.union([zod.object({
@@ -104,7 +121,16 @@ export const GetProblemResponse = zod.object({
   "problemTitle": zod.string(),
   "content": zod.string(),
   "revision": zod.number().int(),
-  "state": zod.enum(['draft', 'reviewing', 'revision_needed', 'review_uncertain', 'eligible', 'published']),
+  "state": zod.enum(['draft', 'reviewing', 'revision_needed', 'review_uncertain', 'review_unavailable', 'eligible', 'published']),
+  "failure": zod.union([zod.object({
+  "classification": zod.string(),
+  "message": zod.string(),
+  "retryAfter": zod.string().nullish()
+}),zod.null()]).optional(),
+  "helpfulCount": zod.number().int().optional(),
+  "viewerHelpful": zod.boolean().optional(),
+  "canVote": zod.boolean().optional(),
+  "underReview": zod.boolean().optional(),
   "updatedAt": zod.string(),
   "authorName": zod.string(),
   "review": zod.union([zod.object({
@@ -155,7 +181,16 @@ export const SaveDraftResponse = zod.object({
   "problemTitle": zod.string(),
   "content": zod.string(),
   "revision": zod.number().int(),
-  "state": zod.enum(['draft', 'reviewing', 'revision_needed', 'review_uncertain', 'eligible', 'published']),
+  "state": zod.enum(['draft', 'reviewing', 'revision_needed', 'review_uncertain', 'review_unavailable', 'eligible', 'published']),
+  "failure": zod.union([zod.object({
+  "classification": zod.string(),
+  "message": zod.string(),
+  "retryAfter": zod.string().nullish()
+}),zod.null()]).optional(),
+  "helpfulCount": zod.number().int().optional(),
+  "viewerHelpful": zod.boolean().optional(),
+  "canVote": zod.boolean().optional(),
+  "underReview": zod.boolean().optional(),
   "updatedAt": zod.string(),
   "authorName": zod.string(),
   "review": zod.union([zod.object({
@@ -194,7 +229,16 @@ export const ReviewExplanationResponse = zod.object({
   "problemTitle": zod.string(),
   "content": zod.string(),
   "revision": zod.number().int(),
-  "state": zod.enum(['draft', 'reviewing', 'revision_needed', 'review_uncertain', 'eligible', 'published']),
+  "state": zod.enum(['draft', 'reviewing', 'revision_needed', 'review_uncertain', 'review_unavailable', 'eligible', 'published']),
+  "failure": zod.union([zod.object({
+  "classification": zod.string(),
+  "message": zod.string(),
+  "retryAfter": zod.string().nullish()
+}),zod.null()]).optional(),
+  "helpfulCount": zod.number().int().optional(),
+  "viewerHelpful": zod.boolean().optional(),
+  "canVote": zod.boolean().optional(),
+  "underReview": zod.boolean().optional(),
   "updatedAt": zod.string(),
   "authorName": zod.string(),
   "review": zod.union([zod.object({
@@ -233,7 +277,16 @@ export const PublishExplanationResponse = zod.object({
   "problemTitle": zod.string(),
   "content": zod.string(),
   "revision": zod.number().int(),
-  "state": zod.enum(['draft', 'reviewing', 'revision_needed', 'review_uncertain', 'eligible', 'published']),
+  "state": zod.enum(['draft', 'reviewing', 'revision_needed', 'review_uncertain', 'review_unavailable', 'eligible', 'published']),
+  "failure": zod.union([zod.object({
+  "classification": zod.string(),
+  "message": zod.string(),
+  "retryAfter": zod.string().nullish()
+}),zod.null()]).optional(),
+  "helpfulCount": zod.number().int().optional(),
+  "viewerHelpful": zod.boolean().optional(),
+  "canVote": zod.boolean().optional(),
+  "underReview": zod.boolean().optional(),
   "updatedAt": zod.string(),
   "authorName": zod.string(),
   "review": zod.union([zod.object({
@@ -268,7 +321,16 @@ export const GetContributionsResponseItem = zod.object({
   "problemTitle": zod.string(),
   "content": zod.string(),
   "revision": zod.number().int(),
-  "state": zod.enum(['draft', 'reviewing', 'revision_needed', 'review_uncertain', 'eligible', 'published']),
+  "state": zod.enum(['draft', 'reviewing', 'revision_needed', 'review_uncertain', 'review_unavailable', 'eligible', 'published']),
+  "failure": zod.union([zod.object({
+  "classification": zod.string(),
+  "message": zod.string(),
+  "retryAfter": zod.string().nullish()
+}),zod.null()]).optional(),
+  "helpfulCount": zod.number().int().optional(),
+  "viewerHelpful": zod.boolean().optional(),
+  "canVote": zod.boolean().optional(),
+  "underReview": zod.boolean().optional(),
   "updatedAt": zod.string(),
   "authorName": zod.string(),
   "review": zod.union([zod.object({
@@ -296,5 +358,193 @@ export const GetContributionsResponseItem = zod.object({
 }),zod.null()])
 })
 export const GetContributionsResponse = zod.array(GetContributionsResponseItem)
+
+
+export const requestImageUploadBodySizeMax = 5242880;
+
+
+
+export const RequestImageUploadBody = zod.object({
+  "size": zod.number().int().min(1).max(requestImageUploadBodySizeMax),
+  "contentType": zod.enum(['image/jpeg', 'image/png'])
+})
+
+export const RequestImageUploadResponse = zod.object({
+  "id": zod.string(),
+  "uploadURL": zod.string()
+})
+
+
+export const TranscribeImageParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const transcribeImageResponseProblemTextMax = 12000;
+
+export const transcribeImageResponseAmbiguitiesItemMax = 1000;
+
+export const transcribeImageResponseAmbiguitiesMax = 20;
+
+
+
+export const TranscribeImageResponse = zod.object({
+  "problem_text": zod.string().max(transcribeImageResponseProblemTextMax),
+  "ambiguities": zod.array(zod.string().max(transcribeImageResponseAmbiguitiesItemMax)).max(transcribeImageResponseAmbiguitiesMax),
+  "needs_confirmation": zod.literal(true)
+})
+
+
+export const confirmProblemBodyTextMin = 10;
+export const confirmProblemBodyTextMax = 12000;
+
+
+
+export const ConfirmProblemBody = zod.object({
+  "text": zod.string().min(confirmProblemBodyTextMin).max(confirmProblemBodyTextMax),
+  "confirmed": zod.literal(true),
+  "uploadId": zod.string().optional()
+})
+
+export const ConfirmProblemResponse = zod.object({
+  "id": zod.string(),
+  "text": zod.string(),
+  "duplicates": zod.array(zod.object({
+  "id": zod.string(),
+  "title": zod.string()
+}))
+})
+
+
+export const GenerateSolutionParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const GenerateSolutionResponse = zod.object({
+  "id": zod.string(),
+  "title": zod.string(),
+  "subject": zod.enum(['maths', 'programming']),
+  "text": zod.string(),
+  "tags": zod.array(zod.string()),
+  "assumptions": zod.array(zod.string()),
+  "steps": zod.array(zod.object({
+  "index": zod.number().int(),
+  "expression_or_code": zod.string(),
+  "action": zod.string()
+})),
+  "finalAnswer": zod.string(),
+  "checked": zod.boolean(),
+  "flagged": zod.boolean(),
+  "solutionVersion": zod.number().int(),
+  "exampleExplanation": zod.string(),
+  "publishedCount": zod.number().int(),
+  "shared": zod.boolean().optional(),
+  "isOwner": zod.boolean().optional(),
+  "uncertainty": zod.boolean().optional(),
+  "uncertaintyReason": zod.string().optional()
+})
+
+
+export const ShareProblemParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const ShareProblemResponse = zod.object({
+  "id": zod.string(),
+  "title": zod.string(),
+  "subject": zod.enum(['maths', 'programming']),
+  "text": zod.string(),
+  "tags": zod.array(zod.string()),
+  "assumptions": zod.array(zod.string()),
+  "steps": zod.array(zod.object({
+  "index": zod.number().int(),
+  "expression_or_code": zod.string(),
+  "action": zod.string()
+})),
+  "finalAnswer": zod.string(),
+  "checked": zod.boolean(),
+  "flagged": zod.boolean(),
+  "solutionVersion": zod.number().int(),
+  "exampleExplanation": zod.string(),
+  "publishedCount": zod.number().int(),
+  "shared": zod.boolean().optional(),
+  "isOwner": zod.boolean().optional(),
+  "uncertainty": zod.boolean().optional(),
+  "uncertaintyReason": zod.string().optional()
+})
+
+
+export const SetHelpfulParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+
+
+
+export const SetHelpfulBody = zod.object({
+  "helpful": zod.boolean(),
+  "revision": zod.number().int().min(1)
+})
+
+export const SetHelpfulResponse = zod.object({
+  "message": zod.string()
+})
+
+
+
+export const reportErrorBodyReasonMin = 10;
+export const reportErrorBodyReasonMax = 2000;
+
+
+
+export const ReportErrorBody = zod.object({
+  "problemId": zod.string(),
+  "explanationId": zod.string().optional(),
+  "revision": zod.number().int().min(1).optional(),
+  "reason": zod.string().min(reportErrorBodyReasonMin).max(reportErrorBodyReasonMax)
+})
+
+export const ReportErrorResponse = zod.object({
+  "message": zod.string()
+})
+
+
+export const GetRewardsResponse = zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "xp": zod.number().int(),
+  "publicationXp": zod.number().int(),
+  "voteXp": zod.number().int(),
+  "level": zod.number().int(),
+  "progress": zod.number().int(),
+  "badges": zod.array(zod.string())
+})
+
+
+export const GetLeaderboardResponseItem = zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "xp": zod.number().int(),
+  "publicationXp": zod.number().int(),
+  "voteXp": zod.number().int(),
+  "level": zod.number().int(),
+  "progress": zod.number().int(),
+  "badges": zod.array(zod.string())
+})
+export const GetLeaderboardResponse = zod.array(GetLeaderboardResponseItem)
+
+
+export const GetDiagnosticsResponse = zod.object({
+  "costNote": zod.string(),
+  "groups": zod.array(zod.object({
+  "kind": zod.string(),
+  "model": zod.string(),
+  "status": zod.string(),
+  "classification": zod.string(),
+  "requests": zod.number().int(),
+  "cacheHits": zod.number().int(),
+  "totalTokens": zod.number().int().nullable(),
+  "reasoningTokens": zod.number().int().nullable()
+}))
+})
 
 

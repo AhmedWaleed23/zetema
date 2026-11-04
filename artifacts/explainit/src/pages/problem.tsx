@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "wouter";
+import { Link, useLocation, useParams } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   useGetProblem, getGetProblemQueryKey, getListProblemsQueryKey, getGetContributionsQueryKey,
-  saveDraft, reviewExplanation, publishExplanation, type Explanation, type ProblemDetail,
+  saveDraft, reviewExplanation, publishExplanation, shareProblem, type Explanation, type ProblemDetail,
+  getGetRewardsQueryKey, getGetLeaderboardQueryKey,
 } from "@workspace/api-client-react";
-import { ArrowLeft, BookOpen, Eye, Loader2, Lock, Save, Send, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, Flag, Globe2, HelpCircle, Loader2, Lock, Save, Send, ShieldCheck } from "lucide-react";
+import { CommunityExplanations, ReportDialog } from "@/components/community";
+import { PREFILL_KEY } from "@/pages/submit";
 import { SolutionView, CheckedBadge } from "@/components/solution-view";
 import { ReviewPanel } from "@/components/review-panel";
 import { StatePill } from "@/components/state-pill";
 import { useAiStatus } from "@/components/ai-status";
-import { errMessage, errStatus, formatDate, stateMeta } from "@/lib/explain";
+import { errMessage, errStatus, failureText, formatDate, invalidateAll, stateMeta } from "@/lib/explain";
 
 const MAX = 12000;
 
@@ -28,7 +31,7 @@ export default function ProblemPage() {
 
   const key = getGetProblemQueryKey(id);
   const { data, isLoading, isError, error, refetch } = useGetProblem(id, {
-    query: { queryKey: key, enabled: !!id, refetchInterval: () => (dirtyRef.current ? false : 30_000), refetchOnWindowFocus: () => !dirtyRef.current },
+    query: { queryKey: key, enabled: !!id, refetchInterval: 30_000, refetchOnWindowFocus: true },
   });
   const ai = useAiStatus();
   const draft = data?.draft ?? null;
@@ -48,7 +51,19 @@ export default function ProblemPage() {
     qc.invalidateQueries({ queryKey: key });
     qc.invalidateQueries({ queryKey: getGetContributionsQueryKey() });
     qc.invalidateQueries({ queryKey: getListProblemsQueryKey() });
+    invalidateAll(qc, [getGetRewardsQueryKey(), getGetLeaderboardQueryKey()]);
   };
+  const [, setLocation] = useLocation();
+  const [reportRef, setReportRef] = useState(false);
+  const share = useMutation({
+    mutationFn: () => shareProblem(id),
+    onSuccess: (p) => {
+      qc.setQueryData<ProblemDetail>(key, (old) => (old ? { ...old, problem: p } : old));
+      invalidateAll(qc, [key, getListProblemsQueryKey(), getGetContributionsQueryKey()]);
+      setNotice({ tone: "ok", text: "Problem shared. Signed-in learners can now find it and any explanation you publish here." });
+    },
+    onError: (e) => setNotice({ tone: "err", text: errMessage(e, "Sharing failed. The problem is still private.") }),
+  });
 
   const save = useMutation({
     mutationFn: (text: string) => saveDraft(id, { content: text, expectedRevision: savedRevision }),
@@ -63,7 +78,7 @@ export default function ProblemPage() {
   });
   const publish = useMutation({
     mutationFn: (eid: string) => publishExplanation(eid),
-    onSuccess: (exp) => { applyDraft(exp); setNotice({ tone: "ok", text: "Published. Signed-in learners can now read your explanation." }); },
+    onSuccess: (exp) => { applyDraft(exp); const priv = data?.problem.shared === false; setNotice({ tone: "ok", text: priv ? "Published on this problem. The problem itself is still private, so no one else can see it until you choose Share problem." : "Published. Signed-in learners can now read your explanation." }); },
     onError: (e) => { qc.invalidateQueries({ queryKey: key }); setNotice({ tone: "err", text: errMessage(e, "Publishing failed. Nothing was shared.") }); },
   });
 
@@ -85,11 +100,13 @@ export default function ProblemPage() {
   );
 
   const { problem, explanations } = data;
-  const busy = save.isPending || review.isPending || publish.isPending;
+  const busy = save.isPending || review.isPending || publish.isPending || share.isPending;
+  const clarify = !!problem.uncertainty;
+  const isPrivate = problem.shared === false;
+  const failure = draft?.state === "review_unavailable" ? failureText(draft.failure) : null;
   const aiOn = !!ai.data?.aiEnabled;
-  const canReview = !!draft && !dirty && !busy && aiOn && draft.state !== "published" && draft.state !== "eligible" && content.trim().length >= 20;
-  const canPublish = !!draft && !dirty && !busy && draft.state === "eligible";
-  const others = explanations.filter((e) => e.state === "published" && e.id !== draft?.id);
+  const canReview = !clarify && !!draft && !dirty && !busy && aiOn && (draft.underReview || (draft.state !== "published" && draft.state !== "eligible")) && content.trim().length >= 20;
+  const canPublish = !clarify && !isPrivate && !!draft && !dirty && !busy && draft.state === "eligible";
 
   return (
     <div className="space-y-8">
@@ -99,15 +116,36 @@ export default function ProblemPage() {
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold capitalize">{problem.subject}</span>
           <CheckedBadge checked={problem.checked} />
+          {problem.isOwner && <span data-testid="status-visibility" className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${isPrivate ? "bg-muted text-muted-foreground" : "border-primary/30 bg-accent text-accent-foreground"}`}>{isPrivate ? <><Lock className="h-3.5 w-3.5" aria-hidden />Private to you</> : <><Globe2 className="h-3.5 w-3.5" aria-hidden />Shared</>}</span>}
           {problem.tags.map((t) => <span key={t} className="text-xs text-primary">#{t}</span>)}
         </div>
         <h1 className="font-display text-3xl font-extrabold md:text-4xl" data-testid="text-problem-title">{problem.title}</h1>
         <pre className="whitespace-pre-wrap break-words rounded-2xl border bg-card p-4 font-mono text-[0.95rem]" data-testid="text-problem">{problem.text}</pre>
+        {clarify && (
+          <div role="alert" className="rounded-2xl border border-warn bg-warn-soft p-4 text-sm text-warn" data-testid="panel-clarification">
+            <p className="flex items-center gap-2 font-semibold"><HelpCircle className="h-4 w-4" aria-hidden />This problem needs clarification</p>
+            <p className="mt-1">{problem.uncertaintyReason || "The solver was not confident the problem is fully specified."} Review and publishing are paused until a clarified version is confirmed.</p>
+            {problem.isOwner && <button type="button" onClick={() => { sessionStorage.setItem(PREFILL_KEY, problem.text); setLocation("/submit"); }} data-testid="button-clarify"
+              className="mt-3 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Clarify and confirm a new version</button>}
+          </div>
+        )}
+        {problem.isOwner && isPrivate && (
+          <div className="flex flex-col gap-3 rounded-2xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between" data-testid="panel-share">
+            <p className="text-sm"><span className="font-semibold">Only you can see this problem.</span> <span className="text-muted-foreground">Share it to let other learners explain it and read published explanations.</span></p>
+            <button type="button" disabled={share.isPending || clarify} onClick={() => share.mutate()} data-testid="button-share"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border-2 border-primary px-4 py-2 text-sm font-semibold text-primary hover:bg-accent disabled:opacity-50">
+              {share.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Globe2 className="h-4 w-4" aria-hidden />}Share problem
+            </button>
+          </div>
+        )}
       </header>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <div className="space-y-6 lg:sticky lg:top-24 lg:self-start">
           <SolutionView problem={problem} />
+          {!problem.checked && <p className="text-xs text-muted-foreground">AI-generated solutions are not manually checked examples and can contain mistakes.</p>}
+          <button type="button" onClick={() => setReportRef(true)} data-testid="button-report-reference" className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted-foreground hover:text-destructive"><Flag className="h-4 w-4" aria-hidden />Report an error in this solution</button>
+          <ReportDialog open={reportRef} onOpenChange={setReportRef} problemId={problem.id} title="Report an error in the worked solution" description={`Solution version ${problem.solutionVersion}. Reports are private and checked by a person.`} />
         </div>
 
         <section aria-labelledby="editor-h" className="space-y-4">
@@ -154,6 +192,17 @@ export default function ProblemPage() {
               </p>
             )}
             {draft && !dirty && <p className="mt-3 text-sm text-muted-foreground">{stateMeta[draft.state].hint}</p>}
+            {draft && data.explanations.some(e => e.id === draft.id && e.revision !== draft.revision) && (
+              <details className="mt-3 rounded-xl border bg-secondary/50 p-3 text-sm">
+                <summary className="cursor-pointer font-semibold">Your earlier approved version is still published</summary>
+                <p className="mt-2 text-muted-foreground">This private revision will not replace it unless it passes review and you choose Publish again.</p>
+                <p className="mt-2 whitespace-pre-wrap">{data.explanations.find(e => e.id === draft.id)?.content}</p>
+              </details>
+            )}
+            {failure && <p role="status" data-testid="text-failure" className="mt-3 flex gap-2 rounded-xl border border-warn bg-warn-soft p-3 text-sm text-warn"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /><span><span className="font-semibold">No assessment was made. </span>{failure}</span></p>}
+            {clarify && draft && <p className="mt-3 text-sm text-warn">Review and publishing are paused while this problem needs clarification.</p>}
+            {draft?.state === "eligible" && isPrivate && !dirty && <p className="mt-3 rounded-xl border border-primary/25 bg-accent/60 p-3 text-sm text-accent-foreground" data-testid="text-share-first">Ready, but this problem is private. {problem.isOwner ? "Choose Share problem above first; then Publish becomes available." : "Publishing opens once the owner shares the problem."}</p>}
+            {draft?.state === "published" && isPrivate && <p className="mt-3 text-sm text-muted-foreground">Published, but not visible to anyone else until you share the problem.</p>}
             {notice && (
               <p role={notice.tone === "ok" ? "status" : "alert"} data-testid="text-notice"
                 className={`mt-3 rounded-xl border p-3 text-sm ${notice.tone === "ok" ? "border-success bg-success-soft text-success" : notice.tone === "warn" ? "border-warn bg-warn-soft text-warn" : "border-destructive/30 bg-destructive/5 text-destructive"}`}>
@@ -162,7 +211,7 @@ export default function ProblemPage() {
             )}
           </div>
 
-          {draft?.review && !dirty && <ReviewPanel review={draft.review} eligible={draft.state === "eligible" || draft.state === "published"} />}
+          {draft?.review && !dirty && draft.state !== "review_unavailable" && <ReviewPanel review={draft.review} eligible={draft.state === "eligible" || draft.state === "published"} />}
           {draft?.review && dirty && <p className="rounded-2xl border border-dashed p-4 text-sm text-muted-foreground">Your earlier feedback is hidden because the text changed. Save and review again to get feedback on this version.</p>}
         </section>
       </div>
@@ -173,29 +222,12 @@ export default function ProblemPage() {
           <article className="rounded-3xl border bg-card p-5" data-testid="card-example">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold"><BookOpen className="h-3.5 w-3.5" aria-hidden />Example contribution</span>
-              <span className="text-xs text-muted-foreground">Prepared demonstration content. Not AI-reviewed, not a community member.</span>
+              <span className="text-xs text-muted-foreground">Manually checked demonstration content. Not AI-generated, not a community member, never earns XP.</span>
             </div>
             <p className="mt-3 whitespace-pre-line leading-relaxed">{problem.exampleExplanation}</p>
           </article>
         )}
-        {others.length === 0 ? (
-          <div className="paper-dots rounded-3xl border border-dashed p-8 text-center text-sm text-muted-foreground">No learner has published an explanation here yet. Yours could be the first.</div>
-        ) : others.map((e) => (
-          <article key={e.id} className="rounded-3xl border bg-card p-5" data-testid={`card-explanation-${e.id}`}>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold">{e.authorName}</span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-success bg-success-soft px-2.5 py-0.5 text-xs font-semibold text-success"><ShieldCheck className="h-3.5 w-3.5" aria-hidden />Passed AI review</span>
-              <span className="text-xs text-muted-foreground">{formatDate(e.updatedAt)}</span>
-            </div>
-            <p className="mt-3 whitespace-pre-line leading-relaxed">{e.content}</p>
-            {e.review && (
-              <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted-foreground">
-                <span>Correctness {e.review.correctness}/5</span><span>Reasoning {e.review.reasoning}/5</span><span>Clarity {e.review.clarity}/5</span><span className="font-semibold text-foreground">Combined {e.review.combined}/100</span>
-              </div>
-            )}
-            <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground"><Eye className="h-3.5 w-3.5" aria-hidden />AI review can miss errors.</p>
-          </article>
-        ))}
+        <CommunityExplanations problemId={problem.id} explanations={explanations} myDraftId={draft?.id} />
       </section>
     </div>
   );

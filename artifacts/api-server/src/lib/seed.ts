@@ -1,4 +1,5 @@
 import { pool } from "@workspace/db";
+import { textHash } from "./problem-service";
 
 // Prepared demo content supplied by the owner, never represented as learner activity.
 const examples = [
@@ -46,7 +47,7 @@ const examples = [
 ];
 export async function seedExamples() {
   for (const example of examples) {
-    await pool.query("INSERT INTO problems(id,data) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
-      [example.id, JSON.stringify({ ...example, checked: true })]);
+    await pool.query("INSERT INTO problems(id,data,shared,text_hash) VALUES($1,$2,true,$3) ON CONFLICT(id) DO UPDATE SET shared=true,text_hash=EXCLUDED.text_hash WHERE problems.owner_id IS NULL",
+      [example.id, JSON.stringify({ ...example, checked: true }),textHash(example.text)]);
   }
 }

@@ -5,10 +5,15 @@ import {
   GetProblemParams, SaveDraftBody, ReviewExplanationParams, PublishExplanationParams,
   GetProblemResponse, ListProblemsResponse, GetContributionsResponse,
   SaveDraftResponse, ReviewExplanationResponse, PublishExplanationResponse, GetStatusResponse,
+  RequestImageUploadBody,RequestImageUploadResponse,TranscribeImageResponse,ConfirmProblemBody,
+  ConfirmProblemResponse,GenerateSolutionResponse,ShareProblemResponse,SetHelpfulBody,
+  SetHelpfulResponse,ReportErrorBody,ReportErrorResponse,GetRewardsResponse,GetLeaderboardResponse,GetDiagnosticsResponse,
 } from "@workspace/api-zod";
 import { AppError, aiAvailable } from "../lib/openrouter";
 import { visibleProblem, presentExplanation, presentPublicExplanation, saveExplanation } from "../lib/explanation-store";
 import { reviewExplanation, publishExplanation } from "../lib/review-service";
+import { reserveUpload,transcribe,confirmSubmission,generate,presentProblem } from "../lib/problem-service";
+import { activeSql,reportSql,helpful,report,rewards } from "../lib/community-service";
 
 const router = Router();
 function userId(req: Request) {
@@ -18,6 +23,7 @@ function userId(req: Request) {
 }
 // No fake accounts: the local record is bridged only from Clerk's verified session.
 router.use(async (req, res, next): Promise<void> => {
+  res.setHeader("Cache-Control","no-store");
   const id = getAuth(req).userId;
   if (!id) { res.status(401).json({ error: "Sign in to access ExplainIt." }); return; }
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
@@ -38,28 +44,33 @@ router.get("/status", (_req, res) => {
       : "Live AI review is unavailable. Checked examples and private draft saving still work. Paid AI is disabled.",
   }));
 });
-router.get("/problems", async (_req, res): Promise<void> => {
+router.get("/problems", async (req, res): Promise<void> => {
   const { rows } = await pool.query(`SELECT p.*, (SELECT count(*)::int FROM explanations e
     WHERE e.problem_id=p.id AND e.published IS NOT NULL AND NOT p.flagged
     AND (e.published->>'solutionVersion')::int=p.solution_version) AS published_count
-    FROM problems p ORDER BY p.id`);
-  res.json(ListProblemsResponse.parse(rows.map(p => ({
-    ...p.data, flagged: p.flagged, solutionVersion: p.solution_version, publishedCount: p.published_count,
-  }))));
+    FROM problems p WHERE p.shared OR p.owner_id=$1 ORDER BY p.created_at DESC,p.id`,[userId(req)]);
+  res.json(ListProblemsResponse.parse(rows.map(p => presentProblem(p,userId(req),p.published_count))));
 });
 router.get("/problems/:id", async (req, res): Promise<void> => {
   const { id } = GetProblemParams.parse(req.params);
-  const p = await visibleProblem(id);
-  const { rows: published } = await pool.query(`SELECT e.*, u.name AS author_name, p.data->>'title' AS problem_title
+  const viewer = userId(req);
+  const p = await visibleProblem(id,viewer);
+  const { rows: published } = await pool.query(`SELECT e.*, u.name AS author_name, p.data->>'title' AS problem_title,
+    ${reportSql} under_review,
+    (SELECT count(*)::int FROM helpful_votes v WHERE v.explanation_id=e.id AND v.revision=(e.published->>'revision')::int) helpful_count,
+    EXISTS(SELECT 1 FROM helpful_votes v WHERE v.explanation_id=e.id AND v.voter_id=$2 AND v.revision=(e.published->>'revision')::int) viewer_helpful,
+    (e.author_id<>$2 AND NOT ${reportSql}) can_vote
     FROM explanations e JOIN learners u ON u.id=e.author_id JOIN problems p ON p.id=e.problem_id
-    WHERE e.problem_id=$1 AND e.published IS NOT NULL AND NOT p.flagged
-    AND (e.published->>'solutionVersion')::int=p.solution_version
-    ORDER BY (e.published->'review'->>'combined')::int DESC,e.updated_at DESC,e.id`, [id]);
-  const { rows: own } = await pool.query(`SELECT e.*,u.name AS author_name, p.data->>'title' AS problem_title
+    WHERE e.problem_id=$1 AND ${activeSql}
+    ORDER BY helpful_count DESC,(e.published->'review'->>'combined')::int DESC,
+      COALESCE((e.published->>'publishedAt')::timestamptz,e.updated_at) DESC,e.id`, [id,viewer]);
+  const { rows: own } = await pool.query(`SELECT e.*,u.name AS author_name, p.data->>'title' AS problem_title,
+    ${reportSql} under_review,
+    (SELECT count(*)::int FROM helpful_votes v WHERE v.explanation_id=e.id AND v.revision=(e.published->>'revision')::int) helpful_count
     FROM explanations e JOIN learners u ON u.id=e.author_id JOIN problems p ON p.id=e.problem_id
     WHERE e.problem_id=$1 AND e.author_id=$2`, [id, userId(req)]);
   res.json(GetProblemResponse.parse({
-    problem: { ...p.data, flagged: p.flagged, solutionVersion: p.solution_version, publishedCount: published.length },
+    problem: presentProblem(p,viewer,published.length),
     explanations: published.map(presentPublicExplanation),
     draft: own[0] ? presentExplanation(own[0]) : null,
   }));
@@ -70,7 +81,9 @@ router.put("/problems/:id/draft", async (req, res): Promise<void> => {
   res.json(SaveDraftResponse.parse(await saveExplanation(id, userId(req), input.content, input.expectedRevision)));
 });
 router.get("/contributions", async (req, res): Promise<void> => {
-  const { rows } = await pool.query(`SELECT e.*,u.name AS author_name,p.data->>'title' AS problem_title
+  const { rows } = await pool.query(`SELECT e.*,u.name AS author_name,p.data->>'title' AS problem_title,
+    ${reportSql} under_review,
+    (SELECT count(*)::int FROM helpful_votes v WHERE v.explanation_id=e.id AND v.revision=(e.published->>'revision')::int) helpful_count
     FROM explanations e JOIN learners u ON u.id=e.author_id JOIN problems p ON p.id=e.problem_id
     WHERE e.author_id=$1 ORDER BY e.updated_at DESC`, [userId(req)]);
   res.json(GetContributionsResponse.parse(rows.map(presentExplanation)));
@@ -82,5 +95,48 @@ router.post("/explanations/:id/review", async (req, res): Promise<void> => {
 router.post("/explanations/:id/publish", async (req, res): Promise<void> => {
   const { id } = PublishExplanationParams.parse(req.params);
   res.json(PublishExplanationResponse.parse(await publishExplanation(id, userId(req))));
+});
+router.post("/uploads",async(req,res) => {
+  const input = RequestImageUploadBody.strict().parse(req.body);
+  res.json(RequestImageUploadResponse.parse(await reserveUpload(userId(req),input.size,input.contentType)));
+});
+router.post("/uploads/:id/transcribe",async(req,res) => {
+  res.json(TranscribeImageResponse.parse(await transcribe(String(req.params.id),userId(req))));
+});
+router.post("/submissions",async(req,res) => {
+  const input = ConfirmProblemBody.strict().parse(req.body);
+  res.json(ConfirmProblemResponse.parse(await confirmSubmission(userId(req),input.text,input.uploadId)));
+});
+router.post("/submissions/:id/generate",async(req,res) => {
+  res.json(GenerateSolutionResponse.parse(await generate(String(req.params.id),userId(req))));
+});
+router.post("/problems/:id/share",async(req,res) => {
+  const id = String(req.params.id),owner=userId(req);
+  const {rows} = await pool.query("UPDATE problems SET shared=true WHERE id=$1 AND owner_id=$2 RETURNING *",[id,owner]);
+  if (!rows[0]) throw new AppError(404,"Your problem was not found.");
+  res.json(ShareProblemResponse.parse(presentProblem(rows[0],owner)));
+});
+router.put("/explanations/:id/helpful",async(req,res) => {
+  const input = SetHelpfulBody.strict().parse(req.body);
+  res.json(SetHelpfulResponse.parse(await helpful(String(req.params.id),userId(req),input.revision,input.helpful)));
+});
+router.post("/reports",async(req,res) => {
+  res.json(ReportErrorResponse.parse(await report(userId(req),ReportErrorBody.strict().parse(req.body))));
+});
+router.get("/rewards",async(req,res) => {
+  res.json(GetRewardsResponse.parse((await rewards(userId(req)))[0]));
+});
+router.get("/leaderboard",async(_req,res) => {
+  res.json(GetLeaderboardResponse.parse(await rewards()));
+});
+router.get("/diagnostics",async(req,res) => {
+  // Owner must explicitly configure this server-only Clerk user ID; never grant first-sign-in access.
+  if (!process.env.EXPLAINIT_OWNER_ID || userId(req) !== process.env.EXPLAINIT_OWNER_ID) throw new AppError(403,"Owner-only usage diagnostics.");
+  const {rows} = await pool.query(`SELECT kind,model,status,COALESCE(failure->>'classification','none') classification,
+    count(*)::int requests,count(*) FILTER (WHERE cache_hit)::int "cacheHits",
+    sum((usage->>'total_tokens')::bigint)::int "totalTokens",
+    sum((usage->>'reasoning_tokens')::bigint)::int "reasoningTokens"
+    FROM inference_requests GROUP BY kind,model,status,classification ORDER BY kind,model,status,classification`);
+  res.json(GetDiagnosticsResponse.parse({groups:rows,costNote:"App inference only, not Replit build or deployment usage. Costs not supplied by the provider are unknown, not zero."}));
 });
 export default router;

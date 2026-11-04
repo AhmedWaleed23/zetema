@@ -12,7 +12,8 @@ import Landing from "@/pages/landing";
 import Explore from "@/pages/explore";
 import ProblemPage from "@/pages/problem";
 import Contributions from "@/pages/contributions";
-import { SubmitPage, LeaderboardPage } from "@/pages/deferred";
+import SubmitPage from "@/pages/submit";
+import LeaderboardPage from "@/pages/leaderboard";
 import { AppShell } from "@/components/app-shell";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 10_000 } } });
