@@ -3,7 +3,7 @@ import { pool } from "@workspace/db";
 import { ownExplanation, visibleProblem, presentExplanation } from "./explanation-store";
 import { AppError, reviewModel, requestReview } from "./openrouter";
 import { RUBRIC_VERSION, assessReview, eligible } from "./review-policy";
-import { failInference, finishInference, reserveInference } from "./inference-budget";
+import { assertInferenceBudget, failInference, finishInference, reserveInference } from "./inference-budget";
 
 export async function reviewExplanation(id: string, authorId: string) {
   const initial = await ownExplanation(id, authorId);
@@ -27,14 +27,7 @@ export async function reviewExplanation(id: string, authorId: string) {
       throw new AppError(409, "A review is already in progress.");
     }
     if (!cached[0]) {
-      const { rows: limits } = await client.query(`SELECT
-        count(*) FILTER (WHERE author_id=$1)::int AS personal,
-        count(*)::int AS total,
-        count(*) FILTER (WHERE author_id=$1 AND created_at>now()-interval '1 minute')::int AS recent
-        FROM inference_requests WHERE created_at>now()-interval '1 day' AND NOT cache_hit`, [authorId]);
-      if (limits[0].personal >= 20 || limits[0].total >= 100 || limits[0].recent >= 2) {
-        throw new AppError(429, "Application review limit reached. Try later; your draft remains saved.", "application_rate_limit");
-      }
+      await assertInferenceBudget(client, authorId);
     }
     await client.query("UPDATE explanations SET state='reviewing',review=NULL,failure=NULL,review_started_at=now() WHERE id=$1", [id]);
     await client.query("INSERT INTO inference_requests(id,author_id,status,model,cache_hit) VALUES($1,$2,'pending',$3,$4)",

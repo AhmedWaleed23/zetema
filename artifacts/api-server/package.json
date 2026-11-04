@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "verify-core": "esbuild tests/milestone1.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-milestone1.cjs && node /tmp/explainit-milestone1.cjs",
     "verify-quotes": "esbuild tests/review-quotes.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-review-quotes.cjs && node /tmp/explainit-review-quotes.cjs",
+    "verify-budget": "esbuild tests/inference-budget.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-budget.cjs && node /tmp/explainit-budget.cjs",
     "verify-community": "esbuild tests/community.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --outfile=generated-artifacts/community.cjs && node generated-artifacts/community.cjs",
     "verify-live": "esbuild tests/live-review.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-live.cjs && node /tmp/explainit-live.cjs",
     "verify-live-photo": "esbuild tests/live-photo.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --outfile=generated-artifacts/live-photo.cjs && node generated-artifacts/live-photo.cjs"
