@@ -1,0 +1,9 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "ldzx39OAoTrRgSvehhEO9"
+uri = "file://artifacts/explainit-pitch/public/audio/bg_music.mp3"
+type = "audio"
+title = "bg music"
+description = "Generated music: Lo-fi hip hop instrumental scoring a warm edtech app pitch film. Mellow keys, soft kick and snare, warm bass, 90 BPM, curious then confident; clear lift around 12 seconds, resolved e…"
