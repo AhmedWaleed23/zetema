@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "ExplainIt"
+description = "A learning community for understanding worked maths and programming solutions, writing whole-solution explanations, and publishing after AI review."
+version = "1.0.0"
+id = "artifacts/explainit"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22646
+
+[services.development]
+run = "pnpm --filter @workspace/explainit run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/explainit", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/explainit/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22646"
+BASE_PATH = "/"

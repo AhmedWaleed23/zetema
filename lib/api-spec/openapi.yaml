@@ -1,36 +1,194 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
 servers:
   - url: /api
-    description: Base API path
-tags:
-  - name: health
-    description: Health operations
 paths:
   /healthz:
     get:
       operationId: healthCheck
-      tags: [health]
-      summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
           content:
             application/json:
-              schema:
-                $ref: "#/components/schemas/HealthStatus"
+              schema: { $ref: "#/components/schemas/HealthStatus" }
+  /status:
+    get:
+      operationId: getStatus
+      responses:
+        "200":
+          description: Inference availability
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppStatus" }
+  /problems:
+    get:
+      operationId: listProblems
+      responses:
+        "200":
+          description: Visible problems
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Problem" } }
+  /problems/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getProblem
+      responses:
+        "200":
+          description: Problem and public explanations
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProblemDetail" }
+  /problems/{id}/draft:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: saveDraft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DraftInput" }
+      responses:
+        "200":
+          description: Saved private draft
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Explanation" }
+  /explanations/{id}/review:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: reviewExplanation
+      responses:
+        "200":
+          description: Reviewed current revision
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Explanation" }
+  /explanations/{id}/publish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: publishExplanation
+      responses:
+        "200":
+          description: Explicit publication
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Explanation" }
+  /contributions:
+    get:
+      operationId: getContributions
+      responses:
+        "200":
+          description: Own private and published work
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Explanation" } }
 components:
   schemas:
     HealthStatus:
       type: object
+      required: [status]
       properties:
-        status:
-          type: string
-      required:
-        - status
-
+        status: { type: string }
+    AppStatus:
+      type: object
+      required: [aiEnabled, message, paidAiEnabled]
+      properties:
+        aiEnabled: { type: boolean }
+        paidAiEnabled: { type: boolean }
+        message: { type: string }
+    Step:
+      type: object
+      required: [index, expression_or_code, action]
+      properties:
+        index: { type: integer }
+        expression_or_code: { type: string }
+        action: { type: string }
+    Problem:
+      type: object
+      required: [id, title, subject, text, tags, assumptions, steps, finalAnswer, checked, flagged, solutionVersion, exampleExplanation, publishedCount]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        subject: { type: string, enum: [maths, programming] }
+        text: { type: string }
+        tags: { type: array, items: { type: string } }
+        assumptions: { type: array, items: { type: string } }
+        steps: { type: array, items: { $ref: "#/components/schemas/Step" } }
+        finalAnswer: { type: string }
+        checked: { type: boolean }
+        flagged: { type: boolean }
+        solutionVersion: { type: integer }
+        exampleExplanation: { type: string }
+        publishedCount: { type: integer }
+    Evidence:
+      type: object
+      required: [quote, criterion, comment]
+      properties:
+        quote: { type: string }
+        criterion: { type: string }
+        comment: { type: string }
+    MaterialError:
+      type: object
+      required: [quote, issue, suggestion]
+      properties:
+        quote: { type: string }
+        issue: { type: string }
+        suggestion: { type: string }
+    Review:
+      type: object
+      required: [correctness, reasoning, clarity, combined, material_errors, strengths, improvements, evidence, uncertainty, uncertainty_reason, reference_issue, model, rubricVersion]
+      properties:
+        correctness: { type: integer }
+        reasoning: { type: integer }
+        clarity: { type: integer }
+        combined: { type: integer }
+        material_errors: { type: array, items: { $ref: "#/components/schemas/MaterialError" } }
+        strengths: { type: array, items: { type: string } }
+        improvements: { type: array, items: { type: string } }
+        evidence: { type: array, items: { $ref: "#/components/schemas/Evidence" } }
+        uncertainty: { type: boolean }
+        uncertainty_reason: { type: string }
+        reference_issue: { type: boolean }
+        model: { type: string }
+        rubricVersion: { type: string }
+    Explanation:
+      type: object
+      required: [id, problemId, problemTitle, content, revision, state, updatedAt, authorName, review]
+      properties:
+        id: { type: string }
+        problemId: { type: string }
+        problemTitle: { type: string }
+        content: { type: string }
+        revision: { type: integer }
+        state: { type: string, enum: [draft, reviewing, revision_needed, review_uncertain, eligible, published] }
+        updatedAt: { type: string }
+        authorName: { type: string }
+        review:
+          anyOf:
+            - { $ref: "#/components/schemas/Review" }
+            - { type: "null" }
+    ProblemDetail:
+      type: object
+      required: [problem, explanations, draft]
+      properties:
+        problem: { $ref: "#/components/schemas/Problem" }
+        explanations: { type: array, items: { $ref: "#/components/schemas/Explanation" } }
+        draft:
+          anyOf:
+            - { $ref: "#/components/schemas/Explanation" }
+            - { type: "null" }
+    DraftInput:
+      type: object
+      required: [content, expectedRevision]
+      additionalProperties: false
+      properties:
+        content: { type: string, maxLength: 12000 }
+        expectedRevision: { type: integer, minimum: 0 }
