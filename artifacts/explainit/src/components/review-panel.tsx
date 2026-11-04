@@ -1,5 +1,6 @@
 import type { Review } from "@workspace/api-client-react";
 import { AlertOctagon, CheckCircle2, Info, Lightbulb, Quote } from "lucide-react";
+import { MathContent } from "./math-content";
 
 function Meter({ label, value }: { label: string; value: number }) {
   return (
@@ -43,7 +44,7 @@ export function ReviewPanel({ review, eligible }: { review: Review; eligible: bo
         <div className="rounded-xl border border-warn bg-warn-soft p-3 text-sm text-warn">
           <p className="font-semibold">Why this is not eligible yet</p>
           <ul className="mt-1 list-disc pl-5">{blocking.map((b) => <li key={b}>{b}</li>)}</ul>
-          {review.uncertainty_reason && <p className="mt-2"><span className="font-semibold">Reviewer note: </span>{review.uncertainty_reason}</p>}
+          {review.uncertainty_reason && <div className="mt-2"><span className="font-semibold">Reviewer note: </span><MathContent>{review.uncertainty_reason}</MathContent></div>}
         </div>
       )}
 
@@ -53,9 +54,9 @@ export function ReviewPanel({ review, eligible }: { review: Review; eligible: bo
           <ul className="mt-2 space-y-2">
             {review.material_errors.map((e, i) => (
               <li key={i} className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm">
-                {e.quote && <blockquote className="border-l-2 border-destructive/50 pl-3 italic">"{e.quote}"</blockquote>}
-                <p className="mt-1.5"><span className="font-semibold">Issue: </span>{e.issue}</p>
-                <p className="mt-1"><span className="font-semibold">Try: </span>{e.suggestion}</p>
+                {e.quote && <blockquote className="border-l-2 border-destructive/50 pl-3"><MathContent>{e.quote}</MathContent></blockquote>}
+                <div className="mt-1.5"><span className="font-semibold">Issue: </span><MathContent>{e.issue}</MathContent></div>
+                <div className="mt-1"><span className="font-semibold">Try: </span><MathContent>{e.suggestion}</MathContent></div>
               </li>
             ))}
           </ul>
@@ -74,8 +75,8 @@ export function ReviewPanel({ review, eligible }: { review: Review; eligible: bo
             {review.evidence.map((e, i) => (
               <li key={i} className="rounded-xl border p-3 text-sm">
                 <span className="mr-2 rounded-full bg-accent px-2 py-0.5 text-xs font-semibold capitalize text-accent-foreground">{e.criterion}</span>
-                <span className="italic">"{e.quote}"</span>
-                <p className="mt-1 text-muted-foreground">{e.comment}</p>
+                <MathContent>{e.quote}</MathContent>
+                <MathContent className="mt-1 text-muted-foreground">{e.comment}</MathContent>
               </li>
             ))}
           </ul>
@@ -92,7 +93,7 @@ function List({ title, icon, items }: { title: string; icon: React.ReactNode; it
     <div>
       <h4 className="flex items-center gap-2 font-semibold">{icon}{title}</h4>
       {items.length === 0 ? <p className="mt-1 text-sm text-muted-foreground">None noted.</p> : (
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{items.map((s, i) => <li key={i}>{s}</li>)}</ul>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{items.map((s, i) => <li key={i}><MathContent>{s}</MathContent></li>)}</ul>
       )}
     </div>
   );

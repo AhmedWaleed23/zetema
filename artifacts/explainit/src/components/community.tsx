@@ -1,3 +1,4 @@
+import { MathContent } from "./math-content";
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -124,7 +125,7 @@ function ExplanationCard({ e, problemId, onReport }: { e: Explanation; problemId
         {e.underReview && <span className="rounded-full border border-warn bg-warn-soft px-2.5 py-0.5 text-xs font-semibold text-warn">Under review</span>}
         <span className="text-xs text-muted-foreground">{formatDate(e.updatedAt)}</span>
       </div>
-      <p className="mt-3 whitespace-pre-line leading-relaxed">{e.content}</p>
+      <MathContent className="mt-3">{e.content}</MathContent>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" disabled={(!e.canVote && !on) || vote.isPending} aria-pressed={on} onClick={() => vote.mutate(!on)} data-testid={`button-helpful-${e.id}`}

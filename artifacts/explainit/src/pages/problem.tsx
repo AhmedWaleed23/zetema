@@ -11,6 +11,7 @@ import { CommunityExplanations, ReportDialog } from "@/components/community";
 import { PREFILL_KEY } from "@/pages/submit";
 import { SolutionView, CheckedBadge } from "@/components/solution-view";
 import { ReviewPanel } from "@/components/review-panel";
+import { MathContent } from "@/components/math-content";
 import { StatePill } from "@/components/state-pill";
 import { useAiStatus } from "@/components/ai-status";
 import { errMessage, errStatus, failureText, formatDate, invalidateAll, stateMeta } from "@/lib/explain";
@@ -129,7 +130,7 @@ export default function ProblemPage() {
           {problem.tags.map((t) => <span key={t} className="text-xs text-primary">#{t}</span>)}
         </div>
         <h1 className="font-display text-3xl font-extrabold md:text-4xl" data-testid="text-problem-title">{problem.title}</h1>
-        <pre className="whitespace-pre-wrap break-words rounded-2xl border bg-card p-4 font-mono text-[0.95rem]" data-testid="text-problem">{problem.text}</pre>
+        <div className="min-w-0 rounded-2xl border bg-card p-4 text-[0.95rem]" data-testid="text-problem"><MathContent code={problem.subject === "programming" && !problem.text.includes("```")}>{problem.text}</MathContent></div>
         {clarify && (
           <div role="alert" className="rounded-2xl border border-warn bg-warn-soft p-4 text-sm text-warn" data-testid="panel-clarification">
             <p className="flex items-center gap-2 font-semibold"><HelpCircle className="h-4 w-4" aria-hidden />This problem needs clarification</p>
@@ -176,6 +177,11 @@ export default function ProblemPage() {
               onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); if (dirty && content.trim()) save.mutate(content); } }}
               rows={11} placeholder="Start with what the problem asks, then walk through why each step is allowed..."
               className="mt-4 w-full resize-y rounded-2xl border bg-background p-4 leading-relaxed outline-none focus:border-primary" />
+            <details className="mt-3 rounded-xl border bg-background p-3" data-testid="explanation-preview">
+              <summary className="cursor-pointer text-sm font-semibold">Rendered preview</summary>
+              <p className="mt-2 text-xs text-muted-foreground">Use $...$ for inline maths, $$...$$ for display maths, and backticks for code. Preview does not change your saved text.</p>
+              <MathContent className="mt-3">{content || "Your explanation preview will appear here."}</MathContent>
+            </details>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               <span aria-live="polite" data-testid="text-save-state">{dirty ? "Unsaved changes. Save before reviewing." : draft ? `Saved · revision ${draft.revision} · ${formatDate(draft.updatedAt)}` : "Not saved yet"}</span>
               <span>{content.length.toLocaleString()} / {MAX.toLocaleString()}</span>
@@ -205,7 +211,7 @@ export default function ProblemPage() {
               <details className="mt-3 rounded-xl border bg-secondary/50 p-3 text-sm">
                 <summary className="cursor-pointer font-semibold">Your earlier approved version is still published</summary>
                 <p className="mt-2 text-muted-foreground">This private revision will not replace it unless it passes review and you choose Publish again.</p>
-                <p className="mt-2 whitespace-pre-wrap">{data.explanations.find(e => e.id === draft.id)?.content}</p>
+                <MathContent className="mt-2">{data.explanations.find(e => e.id === draft.id)?.content ?? ""}</MathContent>
               </details>
             )}
             {failure && <p role="alert" data-testid="text-failure" className="mt-3 flex gap-2 rounded-xl border border-warn bg-warn-soft p-3 text-sm text-warn"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /><span>{failure}</span></p>}
@@ -233,7 +239,7 @@ export default function ProblemPage() {
               <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold"><BookOpen className="h-3.5 w-3.5" aria-hidden />Example contribution</span>
               <span className="text-xs text-muted-foreground">Manually checked demonstration content. Not AI-generated, not a community member, never earns XP.</span>
             </div>
-            <p className="mt-3 whitespace-pre-line leading-relaxed">{problem.exampleExplanation}</p>
+            <MathContent className="mt-3">{problem.exampleExplanation}</MathContent>
           </article>
         )}
         <CommunityExplanations problemId={problem.id} explanations={explanations} myDraftId={draft?.id} />

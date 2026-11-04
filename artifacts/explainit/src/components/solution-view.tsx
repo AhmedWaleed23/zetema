@@ -1,5 +1,6 @@
 import type { Problem } from "@workspace/api-client-react";
 import { AlertTriangle, BadgeCheck, Sparkles } from "lucide-react";
+import { MathContent } from "./math-content";
 
 export function CheckedBadge({ checked }: { checked: boolean }) {
   return checked ? (
@@ -23,22 +24,22 @@ export function SolutionView({ problem }: { problem: Problem }) {
         </p>
       )}
       {problem.assumptions.length > 0 && (
-        <div className="mt-4 text-sm"><span className="font-semibold">Assumptions: </span>{problem.assumptions.join("; ")}</div>
+        <div className="mt-4 text-sm"><span className="font-semibold">Assumptions: </span><MathContent>{problem.assumptions.join("; ")}</MathContent></div>
       )}
       <ol className="mt-5 space-y-3">
         {problem.steps.map((s) => (
           <li key={s.index} data-testid={`step-${s.index}`} className="grid grid-cols-[2rem_1fr] gap-3">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent font-mono text-sm font-semibold text-accent-foreground">{s.index}</span>
             <div className="min-w-0 rounded-xl bg-secondary/60 px-4 py-2.5">
-              <pre className={`overflow-x-auto whitespace-pre-wrap break-words font-mono text-[0.9rem] ${code ? "" : "font-medium"}`}>{s.expression_or_code}</pre>
-              {s.action && <p className="mt-1 text-sm text-muted-foreground">{s.action}</p>}
+              <MathContent code={code} className="text-[0.95rem]">{s.expression_or_code}</MathContent>
+              {s.action && <MathContent className="mt-1 text-sm text-muted-foreground">{s.action}</MathContent>}
             </div>
           </li>
         ))}
       </ol>
       <div className="mt-5 flex flex-wrap items-baseline gap-3 rounded-2xl border border-success bg-success-soft px-4 py-3">
         <span className="text-xs font-bold uppercase tracking-wider text-success">Final answer</span>
-        <span data-testid="text-final-answer" className="font-mono text-base font-semibold">{problem.finalAnswer}</span>
+        <div data-testid="text-final-answer" className="min-w-0 max-w-full text-base font-semibold"><MathContent>{problem.finalAnswer}</MathContent></div>
       </div>
     </section>
   );

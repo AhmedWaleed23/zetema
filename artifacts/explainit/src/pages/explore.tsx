@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { MathContent } from "@/components/math-content";
 import { Link } from "wouter";
 import { useListProblems, getListProblemsQueryKey } from "@workspace/api-client-react";
 import { ArrowRight, Search, Users } from "lucide-react";
@@ -81,7 +82,7 @@ export default function Explore() {
                   <CheckedBadge checked={p.checked} />
                 </div>
                 <h2 className="font-display mt-3 text-xl font-bold">{p.title}</h2>
-                <p className="mt-1.5 line-clamp-2 whitespace-pre-line text-sm text-muted-foreground">{p.text}</p>
+                <MathContent className="mt-1.5 line-clamp-2 text-sm text-muted-foreground">{p.text}</MathContent>
                 <div className="mt-3 flex flex-wrap gap-1">{p.tags.map((t) => <span key={t} className="text-xs text-primary">#{t}</span>)}</div>
                 <div className="mt-auto flex items-center justify-between pt-4 text-sm">
                   <span className="flex items-center gap-1.5 text-muted-foreground"><Users className="h-4 w-4" aria-hidden />{p.publishedCount === 0 ? "No published explanations yet" : `${p.publishedCount} published`}</span>

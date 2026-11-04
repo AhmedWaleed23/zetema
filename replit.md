@@ -8,6 +8,12 @@ Managed Clerk sign-in; shared PostgreSQL; checked examples; private saved explan
 
 Tagline: Understand it. Explain it. Pass it on.
 
+## Mathematical presentation
+
+The shared MathContent display component uses Markdown + KaTeX with raw HTML disabled and KaTeX trust disabled. `$...$`, `$$...$$`, and legacy `\\(...\\)` / `\\[...\\]` delimiters are presentation-only. Code regions are protected, long equations scroll locally, and invalid LaTeX remains readable. Never save the display adapter's output, pass it to inference, or use it in exact-quote validation. Undelimited legacy notation is deliberately not guessed or regenerated. Future solution instructions request properly delimited LaTeX; formatting existing content makes no AI calls.
+
+`pnpm --filter @workspace/explainit run verify-math` checks rendering, code isolation, invalid input and HTML/trust restrictions. A synthetic 390px visual check confirmed integral/fraction/root rendering and local equation scrolling. The existing uploaded calculus statement and solution were checked read-only: they contain no math delimiters, render without errors, and stay unchanged rather than being automatically converted.
+
 ## Run and verify
 
 - Managed workflows: `artifacts/api-server: API Server` and `artifacts/explainit: web`.
