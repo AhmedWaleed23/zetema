@@ -15,8 +15,22 @@ import Contributions from "@/pages/contributions";
 import SubmitPage from "@/pages/submit";
 import LeaderboardPage from "@/pages/leaderboard";
 import { AppShell } from "@/components/app-shell";
+import { errStatus } from "@/lib/explain";
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 10_000 } } });
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 10_000,
+      retry(failureCount, error) {
+        const status = errStatus(error);
+        if (status !== undefined && status >= 400 && status < 500 && status !== 408) {
+          return false;
+        }
+        return failureCount < 1;
+      },
+    },
+  },
+});
 
 const clerkPubKey = publishableKeyFromHost(
   window.location.hostname,
