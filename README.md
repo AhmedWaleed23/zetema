@@ -6,6 +6,8 @@ ExplainIt is an AI-assisted learning app for math and introductory Python. It gi
 
 ## How it works
 
+Open the hosted app and select **Try the example** to see the learning workflow before creating an account.
+
 1. Sign in and open a sample problem, paste your own, or upload a photo and confirm its transcription.
 2. Read the worked solution and write an explanation. The editor supports rendered equations and an equation keypad.
 3. Request feedback on correctness, reasoning, and clarity. Revise your draft using the feedback.
