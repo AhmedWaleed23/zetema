@@ -24,8 +24,8 @@ const isClerk = url => /clerk|\/api\/__clerk/.test(url);
       });
       await page.goto(base);
       await page.getByRole('heading', {name:'Learn by explaining the solution.'}).waitFor();
-      await page.getByRole('link', {name:'Try the example'}).click();
-      assert.equal(new URL(page.url()).hash, '#example');
+      await page.getByRole('heading', {name:'Solve x² = x'}).waitFor({state:'visible'});
+      assert.equal(await page.getByRole('link', {name:'Try the example'}).count(), 0);
       for (const [label, heading] of [ ['1. Solution','Find both roots'], ['2. First draft','An easy mistake to make'], ['3. Revision','Explain why both roots count'] ]) {
         const button = page.getByRole('button', {name:label, exact:true});
         await button.click();

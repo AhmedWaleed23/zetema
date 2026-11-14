@@ -35,7 +35,7 @@ function WorkedExample() {
 
   return (
     <section id="example" aria-labelledby="example-title" className="scroll-mt-6 rounded-3xl border bg-card p-5 shadow-sm sm:p-7">
-      <p className="text-xs font-semibold uppercase tracking-wide text-primary">Interactive example</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-primary">Walkthrough</p>
       <h2 id="example-title" className="font-display mt-2 text-2xl font-extrabold">Solve x² = x</h2>
       <p className="mt-2 text-sm text-muted-foreground">Try each stage to see how a learner goes from a worked solution to a clearer explanation.</p>
       <div role="group" aria-label="Example stages" className="mt-5 flex flex-wrap gap-2">
@@ -86,7 +86,6 @@ export default function Landing() {
             <p className="mt-5 max-w-lg text-lg text-muted-foreground">ExplainIt is a learning community for maths and introductory programming. Take a solved problem, explain the whole reasoning in your own words, and get private AI feedback before you decide to share.</p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/sign-up" className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground hover:opacity-90" data-testid="button-get-started">Start explaining <ArrowRight className="h-4 w-4" aria-hidden /></Link>
-              <a href="#example" className="rounded-full border px-6 py-3 font-semibold hover:bg-secondary">Try the example</a>
             </div>
           </div>
           <WorkedExample />
