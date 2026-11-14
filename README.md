@@ -23,6 +23,36 @@ Drafts and detailed review feedback are private. Publication requires an explici
 
 The app lives in `artifacts/explainit`, the API in `artifacts/api-server`, and the shared database schema and API contracts in `lib/`.
 
+## Public algebra lesson (v2 milestone 1)
+
+The standalone lesson at **`/demo/missing-root`** runs entirely in the browser. It needs no Clerk configuration, database, model credentials, or Replit services. The existing app and its development setup remain available separately.
+
+From the repository root, using Node.js 24 and pnpm:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm demo
+```
+
+Open [http://localhost:4173/demo/missing-root](http://localhost:4173/demo/missing-root). No `.env` file is needed. If that port is occupied, use `pnpm demo --port 4174` and open the corresponding URL.
+
+In the preinstalled Cloud workspace, pnpm 11's dependency-metadata check differs from the provisioned dependencies. Use `pnpm --config.verify-deps-before-run=false demo` there to run the installed dependencies without an automatic reinstall. A fresh checkout still needs the install command above.
+
+The lesson moves from the checked `x² = x` example to completing `x² = 3x`, comparing a short self-explanation with a checked model explanation, and submitting `x² + 2x = 6x` independently. It offers two optional hints and an explicit solution reveal during practice. Unsupported answer formats are distinguished from incomplete or incorrect numeric sets.
+
+Answers and drafts live only in the current tab's memory. There are no analytics, model requests, research enrollment, or server-side answer storage. Reloading or **Restart lesson** clears the work. The independent answer and working are kept after submission; only then are feedback and the solution shown. This public client-side demo is not a secure assessment.
+
+```sh
+pnpm demo:check
+pnpm demo:build
+# Stop the development server before using the same preview port:
+pnpm demo:preview
+```
+
+The separate Vite config builds to `artifacts/explainit/dist/demo`, leaving the existing app's output untouched. Preview serves the production build locally at the same URL. A static host needs an SPA fallback from `/demo/missing-root` to this build's `index.html`; Vite preview is for local verification, not production hosting. No API proxy is required.
+
+See the [learning rationale](./docs/missing-root-lesson.md) for research links, supported input, and verification details.
+
 ## Development setup
 
 The included configuration targets Replit, which routes the frontend at `/` and the API at `/api`. Use Node.js 24, pnpm, and a PostgreSQL development database.

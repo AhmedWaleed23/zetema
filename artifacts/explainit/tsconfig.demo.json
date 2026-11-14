@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": [
+    "demo/src/**/*",
+    "src/components/math-content.tsx",
+    "src/components/brand.tsx",
+    "src/lib/math-markdown.ts",
+    "vite.demo.config.ts",
+    "tests/missing-root.ts"
+  ],
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false,
+    "jsx": "react-jsx",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "types": ["node", "vite/client"]
+  }
+}

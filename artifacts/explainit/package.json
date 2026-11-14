@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev:demo": "vite --config vite.demo.config.ts",
+    "build:demo": "vite build --config vite.demo.config.ts",
+    "preview:demo": "vite preview --config vite.demo.config.ts",
+    "typecheck:demo": "tsc -p tsconfig.demo.json",
+    "test:demo": "esbuild tests/missing-root.ts --bundle --platform=node --format=esm --outfile=generated-artifacts/missing-root-check.mjs && node generated-artifacts/missing-root-check.mjs",
     "dev": "vite --config vite.config.ts --host 0.0.0.0",
     "build": "vite build --config vite.config.ts",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",

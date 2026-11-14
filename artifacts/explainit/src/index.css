@@ -4,21 +4,8 @@
 @import '@clerk/themes/shadcn.css';
 @import 'tw-animate-css';
 @import 'katex/dist/katex.min.css';
+@import './styles/math-content.css';
 @plugin "@tailwindcss/typography";
-
-.math-content { min-width: 0; max-width: 100%; overflow-wrap: anywhere; line-height: 1.7; }
-.math-content p { white-space: pre-wrap; margin: .35em 0; }
-.math-content > :first-child { margin-top: 0; }
-.math-content > :last-child { margin-bottom: 0; }
-.math-content .katex { font-size: 1.1em; }
-.math-content .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: .35rem 0; }
-.math-content :not(.katex-display) > .katex { display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden; vertical-align: middle; }
-.math-content pre, .math-code { max-width: 100%; overflow-x: auto; white-space: pre; overflow-wrap: normal; font-family: var(--font-mono); font-size: .9rem; line-height: 1.6; }
-.math-content pre { border-radius: .75rem; background: hsl(var(--secondary)); padding: .8rem; margin: .6rem 0; }
-.math-content :not(pre) > code { white-space: pre-wrap; font-family: var(--font-mono); background: hsl(var(--secondary)); border-radius: .25rem; padding: .1em .25em; }
-.math-content ul { list-style: disc; padding-left: 1.4rem; }
-.math-content ol { list-style: decimal; padding-left: 1.4rem; }
-.math-content .katex-error { white-space: pre-wrap; font-family: var(--font-mono); }
 
 @custom-variant dark (&:is(.dark *));
 
