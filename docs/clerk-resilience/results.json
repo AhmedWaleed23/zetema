@@ -1,0 +1,56 @@
+[
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "result": "PASS",
+    "blockedRequests": 22,
+    "checks": [
+      "all stages",
+      "keyboard",
+      "no overflow",
+      "stage survives Clerk failure",
+      "sign-in/join fallback",
+      "retry reloads Clerk",
+      "protected routes fail closed",
+      "no authenticated API requests"
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "result": "PASS",
+    "blockedRequests": 22,
+    "checks": [
+      "all stages",
+      "keyboard",
+      "no overflow",
+      "stage survives Clerk failure",
+      "sign-in/join fallback",
+      "retry reloads Clerk",
+      "protected routes fail closed",
+      "no authenticated API requests"
+    ]
+  },
+  {
+    "viewport": {
+      "width": 320,
+      "height": 740
+    },
+    "result": "PASS",
+    "blockedRequests": 22,
+    "checks": [
+      "all stages",
+      "keyboard",
+      "no overflow",
+      "stage survives Clerk failure",
+      "sign-in/join fallback",
+      "retry reloads Clerk",
+      "protected routes fail closed",
+      "no authenticated API requests"
+    ]
+  }
+]

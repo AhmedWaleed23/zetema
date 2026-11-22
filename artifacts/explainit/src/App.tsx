@@ -1,9 +1,9 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { ClerkProvider, SignIn, SignUp, Show, useClerk } from "@clerk/react";
+import { ClerkProvider, SignIn, SignUp, Show, useClerk, useAuth, ClerkLoading, ClerkFailed, ClerkLoaded } from "@clerk/react";
 import { publishableKeyFromHost } from "@clerk/react/internal";
 import { shadcn } from "@clerk/themes";
-import { Route, Switch, Redirect, useLocation, Router as WouterRouter } from "wouter";
+import { Route, Switch, Redirect, Link, useLocation, Router as WouterRouter } from "wouter";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -105,12 +105,42 @@ function AuthFrame({ children }: { children: ReactNode }) {
   return <div className="paper-dots flex min-h-[100dvh] items-center justify-center bg-background px-4 py-10">{children}</div>;
 }
 
+function AuthUnavailable() {
+  return (
+    <div className="max-w-sm text-center">
+      <h1 className="font-display text-2xl font-bold">Sign-in is unavailable</h1>
+      <p role="status" className="mt-3 text-sm text-muted-foreground">Please try again. You can still explore the example without an account.</p>
+      <button type="button" onClick={() => window.location.reload()} className="mt-5 rounded-full bg-primary px-5 py-3 font-semibold text-primary-foreground">Retry sign-in</button>
+      <Link href="/" className="mt-4 block text-sm underline">Back to the example</Link>
+    </div>
+  );
+}
+
+function AuthLoading() {
+  const [timedOut, setTimedOut] = useState(false);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setTimedOut(true), 8000);
+    return () => window.clearTimeout(timeout);
+  }, []);
+  return timedOut ? <AuthUnavailable /> : <p role="status">Loading sign-in…</p>;
+}
+
+function AuthAvailability({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <ClerkLoading><AuthLoading /></ClerkLoading>
+      <ClerkFailed><AuthUnavailable /></ClerkFailed>
+      <ClerkLoaded>{children}</ClerkLoaded>
+    </>
+  );
+}
+
 function SignInPage() {
-  return <AuthFrame><SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} /></AuthFrame>;
+  return <AuthFrame><AuthAvailability><SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} /></AuthAvailability></AuthFrame>;
 }
 
 function SignUpPage() {
-  return <AuthFrame><SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} /></AuthFrame>;
+  return <AuthFrame><AuthAvailability><SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} /></AuthAvailability></AuthFrame>;
 }
 
 function ClerkQueryClientCacheInvalidator() {
@@ -131,12 +161,10 @@ function ClerkQueryClientCacheInvalidator() {
 }
 
 function HomeRedirect() {
-  return (
-    <>
-      <Show when="signed-in"><Redirect to="/explore" /></Show>
-      <Show when="signed-out"><Landing /></Show>
-    </>
-  );
+  const { isLoaded, isSignedIn } = useAuth();
+  // Public content must not wait for authentication. Keep the same Landing
+  // mounted as Clerk loads or fails so the selected example stage survives.
+  return isLoaded && isSignedIn ? <Redirect to="/explore" /> : <Landing />;
 }
 
 function Protected({ children }: { children: ReactNode }) {
