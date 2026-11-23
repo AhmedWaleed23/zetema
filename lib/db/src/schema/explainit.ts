@@ -98,3 +98,44 @@ export const reports = pgTable("reports", {
   resolvedAt:timestamp("resolved_at",{withTimezone:true}),
   createdAt:timestamp("created_at", {withTimezone:true}).defaultNow().notNull(),
 });
+export const tutorSessions = pgTable("tutor_sessions", {
+  id:text("id").primaryKey(),
+  ownerId:text("owner_id").notNull().references(() => learners.id),
+  problemId:text("problem_id").references(() => problems.id),
+  submissionId:text("submission_id").references(() => submissions.id),
+  parentId:text("parent_id"),
+  kind:text("kind").default("original").notNull(),
+  packId:text("pack_id"),
+  variantId:text("variant_id"),
+  attempt:integer("attempt").default(1).notNull(),
+  mode:text("mode").notNull(),
+  stage:text("stage").default("working").notNull(),
+  problemText:text("problem_text").notNull(),
+  draft:text("draft").default("").notNull(),
+  revision:integer("revision").default(0).notNull(),
+  // Private tutor material: reference, reveal ledger, pending expectations and evidence. Never returned raw.
+  state:jsonb("state").notNull(),
+  createdAt:timestamp("created_at", {withTimezone:true}).defaultNow().notNull(),
+  updatedAt:timestamp("updated_at", {withTimezone:true}).defaultNow().notNull(),
+});
+export const tutorTurns = pgTable("tutor_turns", {
+  id:text("id").notNull(),
+  sessionId:text("session_id").notNull().references(() => tutorSessions.id),
+  ownerId:text("owner_id").notNull().references(() => learners.id),
+  seq:integer("seq").notNull(),
+  revision:integer("revision").notNull(),
+  kind:text("kind").notNull(),
+  status:text("status").notNull(),
+  request:jsonb("request").notNull(),
+  // Learner-visible reply exactly as delivered; null until delivered.
+  reply:jsonb("reply"),
+  // Private assessment and evidence for this turn.
+  evidence:jsonb("evidence"),
+  createdAt:timestamp("created_at", {withTimezone:true}).defaultNow().notNull(),
+  completedAt:timestamp("completed_at", {withTimezone:true}),
+}, t => [primaryKey({columns:[t.sessionId,t.id]})]);
+export const solutionExposures = pgTable("solution_exposures", {
+  ownerId:text("owner_id").notNull().references(() => learners.id),
+  problemId:text("problem_id").notNull().references(() => problems.id),
+  firstSeenAt:timestamp("first_seen_at", {withTimezone:true}).defaultNow().notNull(),
+}, t => [primaryKey({columns:[t.ownerId,t.problemId]})]);
