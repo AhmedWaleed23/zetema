@@ -1,4 +1,5 @@
 import type { Cases, Finding } from "./types";
+import { NAME, codeLines, functionBody, looksLikeCode, splitInlineIf } from "./code";
 
 // Trusted checks for "keep the best value seen so far in one pass" problems.
 // Nothing here runs learner code: a method is reduced to a starting state and an
@@ -27,6 +28,64 @@ export type Method = { init: Init; update: Update; sorts: boolean; builtin: bool
 const NEGATED = /\b(without|no|not|never|instead of|rather than|avoid(?:ing)?|don'?t|doesn'?t|can'?t|cannot|isn'?t)\b[^.\n;]{0,30}\b(sort\w*|built-?in\w*|max\w*|min\w*|print\w*)/g;
 export const listText = (xs: number[]) => `[${xs.join(", ")}]`;
 const firstLine = (text: string, re: RegExp) => text.split("\n").find(line => re.test(line))?.trim() ?? "";
+
+// Reads the one loop shape these checks understand:
+//   stored = <start> / for x in seq: / if <x beats stored>: / stored = x / return stored
+// Any other statement, branch or indentation makes the attempt "not recognised".
+export function parseExtremeCode(source: string, spec: ExtremeSpec): Method | null {
+  const { body } = functionBody(codeLines(source));
+  const lines = splitInlineIf(body);
+  if (lines.length < 3 || lines.length > 5) return null;
+  const [start, loop, third, fourth, fifth] = lines;
+  const base = start!.indent;
+  const assign = new RegExp(`^(${NAME})\\s*=\\s*(.+)$`).exec(start!.text);
+  if (!assign || loop!.indent !== base) return null;
+  const stored = assign[1]!, value = assign[2]!.trim();
+  const each = new RegExp(`^for\\s+(?:each\\s+)?(${NAME})\\s+in\\s+(${NAME})(\\[1:\\])?\\s*:$`).exec(loop!.text);
+  const indexed = new RegExp(`^for\\s+(${NAME})\\s+in\\s+range\\(\\s*(?:(0|1)\\s*,\\s*)?len\\(\\s*(${NAME})\\s*\\)\\s*\\)\\s*:$`).exec(loop!.text);
+  if (!each && !indexed) return null;
+  const seq = each ? each[2]! : indexed![3]!;
+  const candidate = each ? each[1]! : `${seq}[${indexed![1]}]`;
+  const skipsFirst = each ? !!each[3] : indexed![2] === "1";
+  let init: Init;
+  if (/^-?\d+$/.test(value)) init = { kind: "number", value: Number(value) };
+  else if (value === `${seq}[0]`) init = { kind: "first" };
+  else if (value === "None") init = { kind: "unseen" };
+  else if (/^(-\s*(math\.)?inf|float\(\s*['"]-inf['"]\s*\))$/.test(value)) init = { kind: "infinity", sign: -1 };
+  else if (/^((math\.)?inf|float\(\s*['"]\+?inf['"]\s*\))$/.test(value)) init = { kind: "infinity", sign: 1 };
+  else return null;
+  if (skipsFirst && init.kind !== "first") return null;
+  const same = (a: string, b: string) => a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
+  let update: Update, last: typeof fifth;
+  const fn = spec.direction;
+  const folded = new RegExp(`^${stored}\\s*=\\s*${fn}\\(\\s*(.+?)\\s*,\\s*(.+?)\\s*\\)$`).exec(third!.text);
+  if (folded && third!.indent > base) {
+    if (init.kind === "unseen" || ![[stored, candidate], [candidate, stored]].some(([a, b]) => same(folded[1]!, a!) && same(folded[2]!, b!))) return null;
+    update = "every"; last = fourth;
+    if (fifth) return null;
+  } else {
+    const cond = /^if\s+(.+):$/.exec(third!.text);
+    if (!cond || third!.indent <= base || !fourth || fourth.indent <= third!.indent || !same(fourth.text, `${stored}=${candidate}`)) return null;
+    const guard = new RegExp(`^${stored}\\s+is\\s+None\\s+or\\s+(.+)$`).exec(cond[1]!);
+    if ((init.kind === "unseen") !== !!guard) return null;
+    const compare = /^(.+?)\s*(<=|>=|<|>)\s*(.+)$/.exec(guard ? guard[1]! : cond[1]!);
+    if (!compare) return null;
+    const [, left, rawOp, right] = compare;
+    let op = rawOp!;
+    if (same(left!, stored) && same(right!, candidate)) op = ({ "<": ">", "<=": ">=", ">": "<", ">=": "<=" } as Record<string, string>)[op]!;
+    else if (!(same(left!, candidate) && same(right!, stored))) return null;
+    const wants = spec.direction === "max" ? ">" : "<";
+    update = op === wants ? "strict" : op === `${wants}=` ? "nonstrict" : "reversed";
+    last = fifth;
+  }
+  let printsOnly = false;
+  if (last) {
+    if (last.indent !== base) return null;
+    if (same(last.text, `print(${stored})`)) printsOnly = true;
+    else if (!same(last.text, `return ${stored}`)) return null;
+  }
+  return { init, update, sorts: false, builtin: update === "every", reduce: false, revisitsFirst: init.kind === "first" && !skipsFirst, printsOnly, quote: start!.text };
+}
 
 export function extractMethod(text: string, spec: ExtremeSpec): Method {
   const lower = text.toLowerCase().replace(NEGATED, " ");
@@ -58,7 +117,8 @@ export function extractMethod(text: string, spec: ExtremeSpec): Method {
     const storedSide = left === tracked || right === tracked;
     const wants = spec.direction === "max" ? ">" : "<";
     if (storedSide) update = op === wants ? "strict" : op === `${wants}=` ? "nonstrict" : "reversed";
-  } else if (better.test(lower) && !worse.test(lower)) update = "strict";
+  } else if (/\b(stored|current|saved|kept|remembered|old|existing|previous)\b[^.\n;,]{0,25}\b(is|was)\b[^.\n;,]{0,12}\b(larger|bigger|greater|higher|smaller|less|lower|earlier|later)\b/.test(lower)) update = "unknown";
+  else if (better.test(lower) && !worse.test(lower)) update = "strict";
   else if (new RegExp(`\\bkeep\\w*\\b[^.\\n;]{0,25}\\b(${superlative})\\b`).test(lower)) update = "strict";
 
   const sorts = /\bsort(ed|ing|s)?\b|\.sort\s*\(/.test(lower);
@@ -155,11 +215,16 @@ function whyValid(spec: ExtremeSpec, method: Method) {
 }
 
 const REASON = /\b(because|since|so that|therefore|always|any|every|guarantee\w*|never|at most|at least|no (time|event|value|number))\b/i;
-const BOUND_REASON = /\b(later|bigger|greater|larger|more|higher|smaller|less|lower|earlier) than (any|every|all)|at most|at least|maximum|minimum|upper bound|lower bound|out of range|outside|never (occur|happen|appear)|no (time|event|value|number) (can|could|is|will)|allowed|possible\b/i;
+const BOUND_REASON = /\b(later|bigger|greater|larger|more|higher|smaller|less|lower|earlier) than (any|every|all|infinity|\d+)|\b(nothing|none) (can|could|is|will)\b|\bcan'?t be (later|bigger|greater|larger|more|higher|smaller|less|lower|earlier)|at most|at least|maximum|minimum|upper bound|lower bound|out of range|outside|never (occur|happen|appear)|no (time|event|value|number) (can|could|is|will)|allowed|possible\b/i;
 
 export function evaluateExtreme(spec: ExtremeSpec, draft: string, message: string): Finding {
-  const text = `${draft}\n${message}`.trim();
-  const method = extractMethod(text, spec);
+  // Code is read structurally and on its own; prose is read from the attempt and the message together.
+  const source = looksLikeCode(draft) ? draft : looksLikeCode(message) ? message : null;
+  const text = source ?? `${draft}\n${message}`.trim();
+  const parsed = source ? parseExtremeCode(source, spec) : null;
+  const loose = extractMethod(text, spec);
+  const unread: Method = { ...loose, init: { kind: "unknown" }, update: "unknown", printsOnly: false, revisitsFirst: false };
+  const method = !source ? loose : parsed ? { ...parsed, sorts: loose.sorts, builtin: loose.builtin } : loose.reduce ? loose : unread;
   const base = { target: spec.target, reflect: describeMethod(spec, method), quote: method.quote };
   const { item, collection, extreme } = spec.words;
   if (spec.sortForbidden && method.sorts) return { ...base, verdict: "violates", targetEvidence: "unassessed",

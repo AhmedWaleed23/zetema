@@ -289,5 +289,50 @@ function narrowFacts() {
   console.info("PASS narrow facts: vetted assignment and arithmetic checks stay scoped; unsupported narrow requests are flagged, not guessed");
 }
 
-arithmetic(); templates(); trustedChecks(); conversationA(); conversationB(); conversationC(); unclearAndEmpty(); diagnosis(); transfer(); fading(); returning(); narrowFacts();
+// Found by adversarial probing: wrong code used to be accepted when only its start and comparison were read.
+function noFalseVerdicts() {
+  const wrong: [string, string][] = [
+    ["greatest-in-list", "m = a[0]\nfor x in a:\n    if x > m:\n        m = x\n    return m"],
+    ["greatest-in-list", "m = a[0]\nfor x in a:\n    if x > m:\n        pass\nreturn m"],
+    ["greatest-in-list", "m = a[0]\nfor x in a:\n    if x > 0:\n        m = x\nreturn m"],
+    ["greatest-in-list", "i = 0\nm = a[0]\nwhile i < len(a):\n    if a[i] > m:\n        m = a[i]\nreturn m"],
+    ["greatest-in-list", "def f(a):\n    m = a[0]\n    for x in a:\n        if x < m:\n            m = x\n    return m"],
+    ["greatest-in-list", "def f(a):\n    m = a[0]\n    for x in a:\n        if m > x:\n            m = x\n    return m"],
+    ["greatest-in-list", "m = -999999\nfor x in a:\n    if x > m:\n        m = x\nreturn m"],
+    ["greatest-in-list", "best = None\nfor x in a:\n    if x > best:\n        best = x\nreturn best"],
+    ["greatest-in-list", "Start with the first number. If the stored number is larger than the next one, replace the stored number with the next one."],
+    ["earliest-event-time", "Store the first time and replace it whenever a later time arrives, because it is always observed."],
+    ["earliest-event-time", "Start at 1000 and replace when a time is smaller, because 1000 is big."],
+    ["count-evens", "def count_evens(values):\n    c = 0\n    for v in values:\n        if v % 2 == 0:\n            c += 1\n        return c"],
+    ["count-evens", "def count_evens(values):\n    c = 0\n    for v in values:\n        c += 1\n    return c"],
+    ["count-evens", "def count_evens(values):\n    c = 1\n    for v in values:\n        if v % 2 == 0:\n            c += 1\n    return c"],
+    ["average-for-caller", "def average(a, b):\n    return (a + b) // 2"],
+    ["average-for-caller", "def average(a, b):\n    if a > b:\n        return a\n    return (a + b) / 2"],
+  ];
+  for (const [taskId, text] of wrong) {
+    const d = session(taskId, undefined, taskId === "greatest-in-list" || taskId === "count-evens" ? "original" : "followup").say("", { draft: text, help: "check" });
+    assert.equal(d.solved, false, text);
+    assert.notEqual(d.reply.assessment, "supported", text);
+  }
+  const right: [string, string][] = [
+    ["greatest-in-list", "def f(a):\n    m = a[0]\n    for i in range(1, len(a)):\n        if a[i] > m:\n            m = a[i]\n    return m"],
+    ["greatest-in-list", "def f(a):\n    m = a[0]\n    for x in a[1:]:\n        if m < x:\n            m = x\n    return m"],
+    ["greatest-in-list", "best = nums[0]\nfor v in nums:\n    if v >= best: best = v\nreturn best"],
+    ["greatest-in-list", "import sys\nm = -sys.maxsize\nfor x in a:\n    if x > m:\n        m = x\nreturn m"],
+    ["greatest-in-list", "take first as best, walk the rest, swap when you meet something greater, give back best"],
+    ["earliest-event-time", "Start at 1439 since nothing can be later than 1439, and replace when a time is earlier."],
+    ["earliest-event-time", "earliest = float('inf')\nfor t in stream:\n    earliest = min(earliest, t)\nreturn earliest"],
+    ["count-evens", "def count_evens(values):\n    return len([v for v in values if v % 2 == 0])"],
+    ["count-evens", "def count_evens(values):\n    c = 0\n    for v in values:\n        if v % 2 != 0:\n            continue\n        c += 1\n    return c"],
+    ["average-for-caller", "def average(a, b):\n    total = a + b\n    return total / 2"],
+  ];
+  for (const [taskId, text] of right) {
+    const d = session(taskId, undefined, taskId === "greatest-in-list" || taskId === "count-evens" ? "original" : "followup").say("", { draft: text, help: "check" });
+    assert.notEqual(d.reply.assessment, "contradicted", text);
+    if (!d.solved && !/One thing to add/.test(d.reply.text)) assert.equal(d.reply.assessment, "uncertain", text);
+  }
+  console.info("PASS adversarial probes: wrong attempts are never marked right, right attempts are never marked wrong, and code outside the recognised shapes is reported as not assessed");
+}
+
+arithmetic(); templates(); noFalseVerdicts(); trustedChecks(); conversationA(); conversationB(); conversationC(); unclearAndEmpty(); diagnosis(); transfer(); fading(); returning(); narrowFacts();
 console.info("These are rule checks with authored inputs. They are not live inference and not evidence about learners.");
