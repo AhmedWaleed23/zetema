@@ -106,6 +106,7 @@ export function decide(input: { task: Task; state: TutorState; draft: string; me
       text: fact.equal ? `Yes. ${req.left} is ${fact.left}.` : `No. ${req.left} is ${fact.left}, not ${fact.right}.` }, { help: "scoped_check" });
   }
   if (req.kind === "reveal") return { reveal: req.amount };
+  if (req.kind === "hold") return make({ action: "clarify", text: "I'll leave the worked steps hidden. Is there something specific you'd like me to check?", assessment: "not_assessed" });
   if (req.kind === "concept") {
     const text = task.topics.find(t => t.match.test(message))?.text ?? task.concept;
     if (!text) return make({ action: "unavailable", assessment: "not_assessed", basis: "none",

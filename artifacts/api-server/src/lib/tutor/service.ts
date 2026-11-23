@@ -282,12 +282,7 @@ export async function submitTurn(owner: string, id: string, input: TurnInput) {
     }
     let state = structuredClone(current.state), reply: Reply & { notice?: string }, solved = false, kind = "ask";
     let evidence: Record<string, unknown> = { ...decision.evidence, basis: "rule_fallback" };
-    if (validated?.ok && validated.reveal) {
-      const shown = revealSteps(state, steps, "next", current.kind);
-      state = shown.state; reply = shown.reply;
-      if (shown.help) state.help.push(shown.help);
-      evidence = { help: shown.help }; kind = "reveal";
-    } else if (validated?.ok && !(validated.reply.action === "clarify" && state.clarified)) {
+    if (validated?.ok && !(validated.reply.action === "clarify" && state.clarified)) {
       reply = validated.reply; evidence = validated.evidence; solved = validated.solved;
       state.clarified = reply.action === "clarify";
       const judged = ["verdict", "compare_cases", "test_method"].includes(reply.action) && (reply.assessment === "supported" || reply.assessment === "contradicted");

@@ -10,18 +10,17 @@ export const TUTOR_PROMPT = `You write one turn for a programming and maths tuto
 
 check_move: the learner asked about one fact, line or calculation. Answer only that, in at most two sentences. No question, no hint, no example input, no comment on whether the approach works.
 explain_concept: a definition, relationship or prerequisite is missing. Explain briefly, preferably with an example from a different problem. Leave applying it to the learner.
-reveal_step: the learner asked to be shown a worked step. Write a short acknowledgement only; the server shows the step.
 compare_cases: the learner stated a general rule that fails. Give two inputs that differ in the condition that matters and ask what the rule gives for each. Do not state the fix or name the condition.
 test_method: the learner proposed a method. Restate it accurately and ask for a trace on one useful input. Do not state the fix.
 verdict: the learner asked whether an attempt is right. Give the verdict and one concrete reason tied to their words. Accept every correct method the problem permits, even one unlike the reference. If the attempt breaks a stated constraint, name that constraint; do not call a correct output an error.
-clarify: two readings would change what you reveal. Ask one short question.
+clarify: two readings would change what you reveal. Ask one short question. If the learner might want worked steps, offer the worked-step control and wait for them to choose it.
 
 Never include reference code, a reference step or the final answer unless solution_shown is true. Never claim to have run code. Do not diagnose a cause from an output alone. If you are not sure, set assessment to uncertain. Small language errors and brevity do not invalidate sound reasoning.
 
 Return JSON only: action, reply, assessment (supported|contradicted|uncertain|not_assessed), evidence_quote (a short exact substring copied from the learner attempt or message that the assessment rests on, or an empty string), evidence_reason, reasoning_target (a few private words naming the decision the learner had to make), target_evidence (demonstrated|not_demonstrated|not_assessed), solved (true only when the learner's own text gives a general method that fully solves the problem within its constraints).`;
 
 export const tutorTurnSchema = z.object({
-  action: z.enum(["check_move", "explain_concept", "reveal_step", "compare_cases", "test_method", "verdict", "clarify"]),
+  action: z.enum(["check_move", "explain_concept", "compare_cases", "test_method", "verdict", "clarify"]),
   reply: z.string().min(1).max(1200),
   assessment: z.enum(["supported", "contradicted", "uncertain", "not_assessed"]),
   evidence_quote: z.string().max(240),
@@ -66,7 +65,7 @@ export function introducesCode(reply: string, ctx: Pick<ModelContext, "problem" 
 }
 
 export type ValidatedTurn =
-  | { ok: true; reply: Reply; solved: boolean; reveal: boolean; evidence: Record<string, unknown> }
+  | { ok: true; reply: Reply; solved: boolean; evidence: Record<string, unknown> }
   | { ok: false; reasons: string[] };
 
 export function validateTutorOutput(raw: unknown, ctx: ModelContext): ValidatedTurn {
@@ -79,7 +78,7 @@ export function validateTutorOutput(raw: unknown, ctx: ModelContext): ValidatedT
   if (o.action === "check_move" && sentences > 2) reasons.push("scope_length");
   if (o.action === "check_move" && introducesCode(o.reply, ctx)) reasons.push("scope_new_code");
   if (["compare_cases", "test_method", "clarify"].includes(o.action) && !/\?/.test(o.reply)) reasons.push("missing_invitation");
-  if (!ctx.solutionShown && o.action !== "reveal_step" && disclosesReference(o.reply, ctx)) reasons.push("reference_disclosure");
+  if (!ctx.solutionShown && disclosesReference(o.reply, ctx)) reasons.push("reference_disclosure");
   if (reasons.length) return { ok: false, reasons };
 
   const quote = normalizeQuote(o.evidence_quote);
@@ -92,7 +91,7 @@ export function validateTutorOutput(raw: unknown, ctx: ModelContext): ValidatedT
   if (o.action === "check_move" || o.action === "explain_concept" || o.action === "clarify") assessment = assessment === "uncertain" ? "uncertain" : "not_assessed";
   const solved = o.solved && assessment === "supported" && o.action === "verdict" && !ctx.narrow;
   const withheld = adjustments.length ? " I am not confident enough in this check to mark your attempt right or wrong." : "";
-  return { ok: true, solved, reveal: o.action === "reveal_step",
+  return { ok: true, solved,
     reply: { action: o.action, text: `${o.reply}${withheld}`, scope: o.action === "check_move" ? "Only what you asked" : null, assessment, basis: "model" },
     evidence: { verdict: assessment, target: o.reasoning_target, targetEvidence: quoted ? o.target_evidence : "not_assessed", quote: quoted ? o.evidence_quote : "", reason: o.evidence_reason, adjustments } };
 }

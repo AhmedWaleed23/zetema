@@ -4,6 +4,7 @@ import { getTask, matchTask, EVENT_SPEC } from "../src/lib/tutor/bank";
 import { decide, initialState, revealSteps, type Decision, type TutorState } from "../src/lib/tutor/engine";
 import { extractMethod, judge, simulate, trueExtreme } from "../src/lib/tutor/extreme";
 import { classify, checkAssignment, type Help } from "../src/lib/tutor/intent";
+import { validateTutorOutput } from "../src/lib/tutor/model";
 
 // Deterministic rule checks only. No provider, database or learner data is involved.
 const GREATEST = "Write a function that returns the greatest number in a nonempty list of integers. Read the values once. You may use a loop or describe your algorithm in ordinary language. Solve it without sorting or calling a built-in maximum function.";
@@ -90,6 +91,66 @@ function conversationA() {
     assert.deepEqual(s.state.observation, { target: "initialization", evidence: "demonstrated", afterCounterexample: true, help: ["scoped_check", "counterexample"], uncertain: false });
   }
   console.info("PASS conversation A and two paraphrases: scoped syntax check, then counterexample pair, prediction, repair left to the learner");
+}
+
+function revealRequests() {
+  for (const message of [
+    "Please don't show me the full solution. Just a hint.",
+    "Can you give me a hint without giving me the answer?",
+    "Just a hint, not the next step.",
+    "A nudge please, without showing me all the steps.",
+  ]) {
+    const s = session("greatest-in-list");
+    const turn = s.say(message);
+    assert.equal(turn.reply.action, "foothold", message);
+    assert.equal(turn.needsModel, undefined, message);
+    assert.equal(s.state.reveals.steps, 0, message);
+    assert.deepEqual(s.state.help, ["hint"], message);
+  }
+
+  for (const message of [
+    "Please don’t show me the full solution.",
+    "I don't want the next step.",
+    "I haven't looked at the full solution yet.",
+    "If I get desperate, show me the full solution.",
+    "Did my teacher say 'show me the answer'?",
+    "Show me the full solution? Actually, wait.",
+    "Show me the answer only if I ask again.",
+  ]) {
+    const s = session("greatest-in-list");
+    const turn = s.say(message);
+    assert.notEqual(turn.reply.action, "reveal_step", message);
+    assert.equal(s.state.reveals.steps, 0, message);
+    assert.equal(s.state.reveals.full, false, message);
+  }
+
+  const held = session("greatest-in-list").say("Please don't give me a hint or the answer.");
+  assert.equal(held.reply.action, "clarify");
+  assert.equal(held.needsModel, undefined);
+  assert.deepEqual(held.state.help, []);
+  for (const message of ["Show me one step, not the whole solution.", "Just show me the next step, please."]) {
+    assert.equal(session("greatest-in-list").say(message).state.reveals.steps, 1);
+  }
+  assert.equal(session("greatest-in-list").say("I'd like to see the full solution, please.").state.reveals.full, true);
+
+  const s = session("greatest-in-list");
+  s.say("Please don't show me the full solution. Just a hint.");
+  s.say("Could you please show me the next step?");
+  assert.equal(s.state.reveals.steps, 1);
+  assert.equal(s.state.reveals.full, false);
+  s.say("Show me the full solution.");
+  assert.equal(s.state.reveals.full, true);
+  assert.deepEqual(s.state.help, ["hint", "step", "full_solution"]);
+  assert.equal(session("greatest-in-list").say("", { help: "step" }).state.reveals.steps, 1);
+  assert.equal(session("greatest-in-list").say("", { help: "all_steps" }).state.reveals.full, true);
+
+  const suggestion = { action: "reveal_step", reply: "Here is a step.", assessment: "not_assessed", evidence_quote: "",
+    evidence_reason: "", reasoning_target: "", target_evidence: "not_assessed", solved: false };
+  const context = { problem: GREATEST, draft: "", message: "I am thinking about the steps.", reference: null,
+    referenceUncertain: false, revealedSteps: 0, solutionShown: false, narrow: false };
+  assert.equal(validateTutorOutput(suggestion, context).ok, false, "a model cannot authorize a worked step");
+  assert.equal(validateTutorOutput({ ...suggestion, action: "clarify", reply: "What part are you thinking about?" }, context).ok, true);
+  console.info("PASS explicit step and solution requests, refused reveals, and hints without exposing steps");
 }
 
 function conversationB() {
@@ -334,5 +395,5 @@ function noFalseVerdicts() {
   console.info("PASS adversarial probes: wrong attempts are never marked right, right attempts are never marked wrong, and code outside the recognised shapes is reported as not assessed");
 }
 
-arithmetic(); templates(); noFalseVerdicts(); trustedChecks(); conversationA(); conversationB(); conversationC(); unclearAndEmpty(); diagnosis(); transfer(); fading(); returning(); narrowFacts();
+arithmetic(); templates(); noFalseVerdicts(); trustedChecks(); conversationA(); revealRequests(); conversationB(); conversationC(); unclearAndEmpty(); diagnosis(); transfer(); fading(); returning(); narrowFacts();
 console.info("These are rule checks with authored inputs. They are not live inference and not evidence about learners.");
