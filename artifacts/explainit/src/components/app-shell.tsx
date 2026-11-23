@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useClerk, useUser } from "@clerk/react";
-import { Compass, PenLine, Trophy, Upload, LogOut, Menu, X } from "lucide-react";
+import { Compass, NotebookPen, PenLine, Trophy, Upload, LogOut, Menu, X } from "lucide-react";
 import { Wordmark } from "@/components/brand";
 import { basePath } from "@/lib/explain";
 
@@ -10,6 +10,7 @@ const nav = [
   { href: "/submit", label: "Submit problem", icon: Upload },
   { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
   { href: "/contributions", label: "My contributions", icon: PenLine },
+  { href: "/record", label: "My practice", icon: NotebookPen },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {

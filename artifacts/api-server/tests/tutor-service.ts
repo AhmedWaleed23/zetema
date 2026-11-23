@@ -116,6 +116,8 @@ async function reviewedJourney(greatest: string) {
   const follow = record.entries.find(e => e.kind === "followup")!;
   assert.equal(follow.observation, "First attempt on an unfamiliar task used an approach that fails on some allowed inputs");
   assert.ok(follow.notes.some(n => /practice after feedback/.test(n)), "a corrected answer is not reclassified as a first-try success");
+  assert.deepEqual(follow.help, [], "the first attempt had no help before it");
+  assert.ok(follow.notes.includes("Help shown after the first attempt: a pair of test inputs chosen by the tutor."));
   assert.equal(record.entries.find(e => e.kind === "original")!.observation, "Identified an invalid starting value after a counterexample", "the original stays assisted");
 
   // Reopening the same follow-up cannot manufacture a fresh first attempt.

@@ -147,8 +147,8 @@ export async function startSession(owner: string, input: { problemId?: string; s
       state.followUp.generated = base.generated ?? null;
       state.reference = { status: "ready", note: state.pack ? "Reviewed practice problem." : "Model-proposed practice problem; its answer was re-solved independently, not reviewed by a person." };
     } else if (match) {
-      // Rotate between the two reviewed reference forms; the checks do not depend on which one is shown.
-      state.pack = { ...match, form: parseInt(newId.slice(0, 2), 16) % 2 };
+      // Form 0 matches the saved worked solution a full reveal links to. The checks do not depend on the form.
+      state.pack = { ...match, form: 0 };
       state.reference = { status: "ready", note: "Reviewed problem: checks on this page use hand-verified rules." };
     } else if (uncertain) state.reference = { status: "needs_clarification", note: uncertain };
     else if (data) state.reference = { status: "ready", note: checked ? "Worked steps come from a manually checked solution." : "Worked steps come from an AI-generated draft solution and can contain mistakes." };
@@ -434,6 +434,8 @@ function observe(row: Row): { statement: string | null; notes: string[] } {
   else if (first.result === "insufficient" || first.result === "outcome_right" || first.result === "outcome_wrong") statement = "First attempt gave a result without a general method, which is not enough to assess the reasoning";
   else if (first.result === "violates") statement = "First attempt produced correct output but broke a stated rule of the task";
   else statement = `First attempt ${where} used an approach that fails on some allowed inputs`;
+  const later = helpList(st.help).filter(h => !help.includes(h));
+  if (later.length) notes.push(`Help shown after the first attempt: ${later.join("; ")}.`);
   if (first.result !== "supported" && row.stage === "solved") notes.push("Reached a valid approach later, in practice after feedback. The first attempt above is kept as it was.");
   return { statement, notes };
 }
@@ -451,7 +453,8 @@ export async function learningRecord(owner: string) {
     entries.push({
       sessionId: row.id, kind: row.kind, task: task.label, attempt: row.attempt, startedAt: new Date(row.created_at).toISOString(),
       status: row.stage === "solved" ? "completed" : "in_progress",
-      help: withheld ? [] : helpList(row.state.help),
+      // For a follow-up this is the help shown before its first attempt; later help is listed in the notes.
+      help: withheld ? [] : row.kind === "followup" ? helpList(row.state.attempts[0]?.helpBefore ?? row.state.help) : helpList(row.state.help),
       observation: withheld ? null : statement,
       notes: withheld ? ["Details are held back until the first attempt on your current follow-up is finished."] : notes,
       withheld,

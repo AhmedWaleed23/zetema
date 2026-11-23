@@ -6,7 +6,7 @@ import {
   requestImageUpload, transcribeImage, confirmProblem, generateSolution,
   getListProblemsQueryKey, getGetContributionsQueryKey, type Submission,
 } from "@workspace/api-client-react";
-import { AlertTriangle, Check, FileImage, ImagePlus, Loader2, Lock, ScanText, Sparkles, Type, X } from "lucide-react";
+import { AlertTriangle, Check, FileImage, ImagePlus, Loader2, Lock, PencilLine, ScanText, Sparkles, Type, X } from "lucide-react";
 import { useAiStatus } from "@/components/ai-status";
 import { errMessage, errStatus, invalidateAll } from "@/lib/explain";
 
@@ -113,7 +113,7 @@ export default function SubmitPage() {
         <ol className="mt-5 flex flex-wrap gap-x-6 gap-y-2" aria-label="Progress">
           <StepDot n={1} label="Photo or text" state={step > 1 ? "done" : "active"} />
           <StepDot n={2} label="Confirm wording" state={step > 2 ? "done" : step === 2 ? "active" : "todo"} />
-          <StepDot n={3} label="Generate solution" state={step === 3 ? "active" : "todo"} />
+          <StepDot n={3} label="Practise or get the solution" state={step === 3 ? "active" : "todo"} />
         </ol>
       </header>
 
@@ -192,10 +192,17 @@ export default function SubmitPage() {
               <ul className="mt-2 space-y-1">{submission.duplicates.map((d) => <li key={d.id}><Link href={`/problems/${d.id}`} className="text-primary underline" data-testid={`link-duplicate-${d.id}`}>{d.title}</Link></li>)}</ul>
             </div>
           )}
-          <p className="mt-3 text-sm text-muted-foreground">Generating calls the AI once. The result is labeled <span className="font-semibold text-warn">AI-generated draft</span>, separate from manually checked examples, and stays private until you share it.</p>
+          <div className="mt-3 rounded-2xl border-2 border-primary/25 bg-accent/40 p-4" data-testid="panel-practice-entry">
+            <p className="font-semibold">Want to work on it yourself first?</p>
+            <p className="mt-1 text-sm text-muted-foreground">The tutor opens this exact wording with no answer shown. You choose how much help to see.</p>
+            <Link href={`/practice/submission/${submission.id}`} onClick={() => sessionStorage.removeItem(store)} data-testid="link-help-me"
+              className="mt-3 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90"><PencilLine className="h-4 w-4" aria-hidden />Help me with this</Link>
+          </div>
+          <p className="mt-4 text-sm font-semibold">Or get the worked solution now</p>
+          <p className="mt-1 text-sm text-muted-foreground">Generating calls the AI once. The result is labeled <span className="font-semibold text-warn">AI-generated draft</span>, separate from manually checked examples, and stays private until you share it.</p>
           {!aiOn && !ai.isLoading && <p className="mt-3 rounded-xl border border-warn bg-warn-soft p-3 text-sm text-warn">AI is currently unavailable{ai.data?.message ? `: ${ai.data.message}` : "."} Your confirmed problem is kept; come back to generate later.</p>}
           <button type="button" disabled={generate.isPending || !aiOn} onClick={() => generate.mutate(submission.id)} data-testid="button-generate"
-            className="mt-4 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+            className="mt-4 inline-flex items-center gap-2 rounded-full border-2 border-primary px-5 py-2.5 text-sm font-semibold text-primary hover:bg-accent disabled:opacity-50">
             {generate.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Sparkles className="h-4 w-4" aria-hidden />}{generate.isPending ? "Solving... this can take a minute" : generate.isError ? "Try generating again" : "Generate solution"}
           </button>
           {generate.isError && (

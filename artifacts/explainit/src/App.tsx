@@ -14,6 +14,8 @@ import ProblemPage from "@/pages/problem";
 import Contributions from "@/pages/contributions";
 import SubmitPage from "@/pages/submit";
 import LeaderboardPage from "@/pages/leaderboard";
+import TutorPage from "@/pages/tutor";
+import RecordPage from "@/pages/record";
 import { AppShell } from "@/components/app-shell";
 import { errStatus } from "@/lib/explain";
 
@@ -193,6 +195,10 @@ function Router() {
         <Route path="/contributions"><Protected><Contributions /></Protected></Route>
         <Route path="/submit"><Protected><SubmitPage /></Protected></Route>
         <Route path="/leaderboard"><Protected><LeaderboardPage /></Protected></Route>
+        <Route path="/practice/problem/:problemId"><Protected><TutorPage /></Protected></Route>
+        <Route path="/practice/submission/:submissionId"><Protected><TutorPage /></Protected></Route>
+        <Route path="/practice/:id"><Protected><TutorPage /></Protected></Route>
+        <Route path="/record"><Protected><RecordPage /></Protected></Route>
         <Route component={NotFound} />
       </Switch>
     </RoutedErrorBoundary>
