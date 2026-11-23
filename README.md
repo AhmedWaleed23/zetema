@@ -1,10 +1,35 @@
 # ExplainIt
 
-ExplainIt is an AI-assisted learning app for math and introductory Python. It gives learners a worked solution and asks them to explain why it works in their own words. Built with Replit Agent for the GDG × Replit Challenge.
+Every step of an AI solution can make sense while you read it. Then you close the chat, try the next problem, and wonder how anyone knew to take that first step. I started ExplainIt because I love the moment a difficult problem finally clicks. I want students to have that moment even when they ask AI for help.
 
-[Hosted app](https://explain-it-learning-hub.replit.app) · [Demo recording](./ExplainIt-Learning-Hub-Nov-5-00-50-32.mp4)
+[Try the prototype](https://explain-it-learning-hub.replit.app) · [Watch the demo](./ExplainIt-Learning-Hub-Nov-5-00-50-32.mp4)
 
-## How it works
+## Why I started with explanations
+
+I built the first prototype on Replit around one question. If a student has seen a solution, can they explain *why* it works in their own words? In the app, you can try this with a math or introductory Python problem. Read the worked steps, write your explanation, get feedback, and revise it. That first design has a connection to research on self-explanation, which looked at what students worked out for themselves while studying examples. [Chi et al., *Self-Explanations*](https://doi.org/10.1207/s15516709cog1302_1)
+
+That left me with a second question. By the time a student sees the worked solution, someone else has already chosen the approach. What kind of help would let the student make that choice?
+
+## The tutor I’m designing
+
+I’m starting with programming fundamentals. Think of a tutor sitting beside a student with their own homework. The student can try an idea, ask about a concept, or work through part of an example. What the tutor does next depends on what the student asked and what their attempt shows. When it’s unclear how they got there, the tutor asks them to talk through one decision.
+
+Suppose the task is to find the largest number in a nonempty list. Two students type `largest = 0`.
+
+- **“Is this valid Python?”** A direct “Yes, that assignment is valid” answers the question. The student still gets to decide whether zero is a good starting value.
+- **“I start at zero and replace it whenever I see a larger number. Will that always work?”** Here the student has given a rule the tutor can test. It might ask, “What would your rule return for `[-8, -3]`?” The student gets to notice the problem, change the rule, and explain their fix.
+
+After the student solves it, I want to see what they can do on their own. A later exercise might ask them to read a stream of event times in any order and report the earliest one. There’s no hint connecting the exercises. Can they recognize the starting-value decision in this unfamiliar setting and explain their choice? I’d also ask which part of the first problem felt like their own discovery. Getting the answer right tells me only part of what I want to learn.
+
+The adaptive workflow is at the design stage. The branch contains the [build brief](https://github.com/AhmedWaleed23/explainit/blob/adaptive-tutor/docs/adaptive-tutor/BUILD-BRIEF.md), [examples of how the tutor should respond](https://github.com/AhmedWaleed23/explainit/blob/adaptive-tutor/docs/adaptive-tutor/ACCEPTANCE-CASES.md), and [research behind the teaching choices](https://github.com/AhmedWaleed23/explainit/blob/adaptive-tutor/docs/adaptive-tutor/RESEARCH-NOTES.md).
+
+## Why I want to test what happens after the help
+
+Andrew Ng said “AI chatbots are terrible for learning.” At the same summit, he argued that better tools could be built. I’m interested in what a better tool would have to do when a student is genuinely stuck. [Ng at the NDTV World Summit](https://www.ndtv.com/world-news/ai-chatbots-horrible-for-learning-andrew-ng-at-ndtv-world-summit-12220420)
+
+In a classroom experiment with nearly 1,000 high-school math students, those who practiced with a general-purpose GPT-4 interface did better during practice, then scored about 17% lower on an unaided exam than students who practiced without AI. A tutor designed with teacher input largely closed that gap. Its students performed about as well on the unaided exam as the group that practiced without AI. That’s why I want to judge ExplainIt by what a student can work out once the help is gone. [Bastani et al., *Generative AI without guardrails can harm learning*](https://doi.org/10.1073/pnas.2422633122)
+
+## Try the current app
 
 On the hosted app’s landing page, use the **Solution**, **First draft**, and **Revision** buttons to follow the walkthrough before creating an account.
 
@@ -14,12 +39,6 @@ On the hosted app’s landing page, use the **Solution**, **First draft**, and *
 4. Share the problem and publish an eligible explanation. Signed-in learners can browse published explanations and vote for helpful contributions.
 
 Drafts and detailed review feedback are private. Publication requires an explicit action and an eligible review for the current solution.
-
-## The next version
-
-What if a student wants help *before* seeing the solution? For the Ghaia internship competition, we’re designing an adaptive tutor for programming fundamentals. A student could try first, ask for the concept, or reveal a worked step. Someone asking “Is this valid Python?” would get a syntax check. Someone asking “Will this work for every input?” could get a small case to test. A fresh problem would give them a chance to use the same reasoning independently.
-
-The tutor branch currently contains the design and acceptance cases. [Read the build brief](https://github.com/AhmedWaleed23/explainit/blob/adaptive-tutor/docs/adaptive-tutor/BUILD-BRIEF.md) or [follow a student interaction through the code](https://github.com/AhmedWaleed23/explainit/blob/adaptive-tutor/docs/adaptive-tutor/LEARN-THE-CODE.md).
 
 ## Stack
 
