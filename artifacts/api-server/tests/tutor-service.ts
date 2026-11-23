@@ -151,9 +151,34 @@ async function reviewedJourney(greatest: string) {
   td = await turn(td, d, "Keep the first time, replace it when an earlier one arrives, since the stored time is always a real observation.", { help: "check" });
   assert.equal((await learningRecord(d)).entries.find(e => e.kind === "followup")!.observation, "Chose a valid starting state on an unfamiliar task after a concept explanation");
 
+  // Fading through the service: one step was shown on the original, so the matching step is first handed back.
+  const e = await learner();
+  let oe = await startSession(e, { problemId: greatest, mode: "steps" });
+  oe = await reveal(e, oe.id, { turnId: randomUUID(), amount: "next" });
+  oe = await turn(oe, e, "", { draft: "largest = nums[0]\nfor n in nums:\n    if n > largest:\n        largest = n\nreturn largest", help: "check" });
+  assert.equal(oe.stage, "solved");
+  assert.equal((await learningRecord(e)).entries[0]!.observation, "Chose a valid starting state on this task after one or more worked steps");
+  let te = await startFollowUp(e, oe.id);
+  te = await reveal(e, te.id, { turnId: randomUUID(), amount: "next" });
+  assert.equal(te.steps.revealed.length, 0);
+  assert.ok(/Try supplying this one yourself first/.test(last(te).reply.text));
+  te = await reveal(e, te.id, { turnId: randomUUID(), amount: "next" });
+  assert.equal(te.steps.revealed.length, 1, "the app shows the step when asked again");
+  // Asking for the full answer on the follow-up is delivered help, so the attempt after it is not independent.
+  te = await reveal(e, te.id, { turnId: randomUUID(), amount: "all" });
+  te = await turn(te, e, "Keep the first time, replace it when an earlier one arrives, because the stored time is always a real observation.", { help: "check" });
+  assert.equal((await learningRecord(e)).entries.find(x => x.kind === "followup")!.observation, "Chose a valid starting state on an unfamiliar task after one or more worked steps, the full worked solution");
+
+  // A valid route that never makes the targeted decision: completed, reasoning not assessed.
+  const f2 = await learner();
+  let of = await startSession(f2, { problemId: greatest, mode: "try" });
+  of = await turn(of, f2, "", { draft: "from functools import reduce\nreturn reduce(lambda a, b: a if a > b else b, nums)", help: "check" });
+  assert.equal(of.stage, "solved");
+  assert.equal((await learningRecord(f2)).entries[0]!.observation, "Completed the task by a route that did not call for choosing a starting state; that reasoning was not assessed");
+
   const tutorOnly = await pool.query(`SELECT (SELECT count(*)::int FROM explanations WHERE author_id=ANY($1::text[])) explanations,
     (SELECT count(*)::int FROM publication_awards WHERE author_id=ANY($1::text[])) awards,
-    (SELECT count(*)::int FROM helpful_votes WHERE author_id=ANY($1::text[]) OR voter_id=ANY($1::text[])) votes`, [[a, b, c, d]]);
+    (SELECT count(*)::int FROM helpful_votes WHERE author_id=ANY($1::text[]) OR voter_id=ANY($1::text[])) votes`, [[a, b, c, d, e, f2]]);
   assert.deepEqual(tutorOnly.rows[0], { explanations: 0, awards: 0, votes: 0 }, "tutor completion creates no post, vote, eligible review or XP");
   console.info("PASS reviewed journey through the service: scoped check, counterexample, repair, follow-up with separate first attempt, deferred and private record, repeat exposure, help accounting, no publication side effects");
 }
