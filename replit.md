@@ -25,6 +25,10 @@ The existing source editor has an Insert equation dialog using MathLive and an a
 - `pnpm --filter @workspace/api-server run verify-core` — policy and database checks. Creates isolated temporary verification records and cleans them up; never invokes live inference.
 - `pnpm --filter @workspace/api-server run verify-quotes` — deterministic LaTeX/Unicode/newline, quote-only repair, failure persistence and revision-race regressions. Uses an isolated fake provider, not live approval.
 - `pnpm --filter @workspace/api-server run verify-community` — image validation, privacy, concurrent votes/publications, XP caps/undo, reports and revision protections. Isolated policy fixtures are deleted; they are not live inference evidence.
+- `pnpm --filter @workspace/api-server run verify-tutor-rules` — deterministic tutor rules for the reviewed problems: scoped checks, the five teaching actions, follow-up accounting and adversarial probes. No database, no provider.
+- `pnpm --filter @workspace/api-server run verify-tutor` — tutor service against the development database with fixture model replies: mode boundaries, disclosure, duplicate posts, late replies, unseen problems, follow-up validation and the private learning record. Needs `DATABASE_URL`; it sets a placeholder key itself and never contacts the provider.
+- `pnpm --filter @workspace/api-server run verify-review-recovery` — fixture reproductions of unusable review feedback, a failed quote repair and a provider limit on the legacy review screen.
+- `pnpm --filter @workspace/api-server run e2e-server` with `pnpm --filter @workspace/explainit run e2e-web` — local UI harness only: the real pages and routes with a cookie identity instead of Clerk and in-memory image storage. `HARNESS_PROVIDER=fixture` adds a scripted provider. It refuses to start in production and is not part of the production build.
 - `pnpm --filter @workspace/api-server run verify-live` and `verify-live-photo` — explicit, bounded, free-only provider smoke checks; never run repeatedly against a failing/exhausted provider.
 - Replit Publish applies managed production schema changes. Never add startup-time DDL. Checked demo content is inserted idempotently on startup, including production.
 
@@ -33,6 +37,7 @@ The existing source editor has an Insert equation dialog using MathLive and an a
 - `artifacts/explainit` — React/Vite frontend, Clerk UI, and protected pages.
 - `artifacts/api-server/src/routes/explainit.ts` — authenticated API boundary.
 - `artifacts/api-server/src/lib/` — persistence, review policy, supplied prompts, provider calls, checked seeds.
+- `artifacts/api-server/src/lib/tutor/` — the practice tutor: reviewed bank and trusted checks, request classification, turn engine, validated model turns, and the session service. Tutor responses never include unrevealed steps, private evidence or follow-up rationale.
 - `lib/api-spec/openapi.yaml` — API source of truth.
 - `lib/db/src/schema/explainit.ts` — shared relational schema.
 - `attached_assets/ExplainIt_Build_Pack_1793820592669.md` — supplied scope, prompts, and demo fixtures.
