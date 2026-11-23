@@ -14,7 +14,7 @@ export function presentExplanation(row: any) {
     content: row.content, revision: row.revision,
     state: row.state === "review_uncertain" && !row.review ? "review_unavailable" : row.state, review: row.review ?? null,
     // Only the classification, message, retry time and a coarse category leave the server; validation paths stay private.
-    failure: failure && {...failure, category:failureCategory(failure.classification)},
+    failure: failure && {classification:failure.classification, message:failure.message, retryAfter:failure.retryAfter ?? null, category:failureCategory(failure.classification)},
     helpfulCount: row.helpful_count ?? 0, viewerHelpful:row.viewer_helpful ?? false,
     canVote:row.can_vote ?? false, underReview:row.under_review ?? false,
     authorName: row.author_name,
