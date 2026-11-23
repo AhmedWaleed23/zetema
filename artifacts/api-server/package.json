@@ -15,6 +15,7 @@
     "verify-tutor-rules": "esbuild tests/tutor-rules.ts --bundle --platform=node --format=cjs --outfile=/tmp/explainit-tutor-rules.cjs && node /tmp/explainit-tutor-rules.cjs",
     "verify-tutor": "esbuild tests/tutor-service.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --outfile=generated-artifacts/tutor-service.cjs && node generated-artifacts/tutor-service.cjs",
     "verify-review-recovery": "esbuild tests/review-recovery.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-review-recovery.cjs && node /tmp/explainit-review-recovery.cjs",
+    "e2e-server": "node tests/e2e/build.mjs && node --enable-source-maps generated-artifacts/e2e-server.mjs",
     "verify-live": "esbuild tests/live-review.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-live.cjs && node /tmp/explainit-live.cjs",
     "verify-live-photo": "esbuild tests/live-photo.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --outfile=generated-artifacts/live-photo.cjs && node generated-artifacts/live-photo.cjs"
   },
