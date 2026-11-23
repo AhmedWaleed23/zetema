@@ -22,8 +22,9 @@ function tokenize(source: string): Token[] | null {
 
 export function evalArithmetic(source: string, vars: Record<string, number> = {}): number | null {
   if (source.length > 200) return null;
-  const tokens = tokenize(source);
-  if (!tokens || !tokens.length || tokens.length > 60) return null;
+  const parsed = tokenize(source);
+  if (!parsed || !parsed.length || parsed.length > 60) return null;
+  const tokens = parsed;
   let i = 0;
   const peek = () => tokens[i];
   const isOp = (v: string) => peek()?.t === "op" && peek()!.v === v;

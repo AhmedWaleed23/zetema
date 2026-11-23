@@ -13,6 +13,7 @@
     "verify-budget": "esbuild tests/inference-budget.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-budget.cjs && node /tmp/explainit-budget.cjs",
     "verify-community": "esbuild tests/community.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --outfile=generated-artifacts/community.cjs && node generated-artifacts/community.cjs",
     "verify-tutor-rules": "esbuild tests/tutor-rules.ts --bundle --platform=node --format=cjs --outfile=/tmp/explainit-tutor-rules.cjs && node /tmp/explainit-tutor-rules.cjs",
+    "verify-tutor": "esbuild tests/tutor-service.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --outfile=generated-artifacts/tutor-service.cjs && node generated-artifacts/tutor-service.cjs",
     "verify-live": "esbuild tests/live-review.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-live.cjs && node /tmp/explainit-live.cjs",
     "verify-live-photo": "esbuild tests/live-photo.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --outfile=generated-artifacts/live-photo.cjs && node generated-artifacts/live-photo.cjs"
   },

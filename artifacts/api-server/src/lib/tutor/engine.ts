@@ -75,7 +75,7 @@ export function revealSteps(state: TutorState, steps: Step[], amount: "next" | "
     `Here is step ${next + 1} of ${steps.length}. ${last ? "That completes the solution. Can you say why each step is needed?" : "Why does this step work? You can explain it in your own words, ask me why, or try the next step yourself."}`, [next]) };
 }
 
-function recordAttempt(st: TutorState, revision: number, finding: Pick<Finding, "target" | "targetEvidence">, result: string) {
+export function recordAttempt(st: TutorState, revision: number, finding: Pick<Finding, "target" | "targetEvidence">, result: string) {
   const helpBefore = st.help.filter(h => h !== "feedback");
   st.attempts.push({ revision, assistedBefore: helpBefore.length > 0, helpBefore: [...new Set(helpBefore)], afterFeedback: st.attempts.length > 0,
     result, targetEvidence: finding.targetEvidence, target: finding.target });
@@ -107,9 +107,11 @@ export function decide(input: { task: Task; state: TutorState; draft: string; me
   }
   if (req.kind === "reveal") return { reveal: req.amount };
   if (req.kind === "concept") {
+    const text = task.topics.find(t => t.match.test(message))?.text ?? task.concept;
+    if (!text) return make({ action: "unavailable", assessment: "not_assessed", basis: "none",
+      text: `No reviewed explanation is stored for this problem, and the tutor model is needed to write one. ${OFFER_STEP}` }, { needsModel: "open" });
     st.reveals.concept = true;
-    return make({ action: "explain_concept", assessment: "not_assessed", basis: "reviewed",
-      text: task.topics.find(t => t.match.test(message))?.text ?? task.concept }, { help: "concept" });
+    return make({ action: "explain_concept", assessment: "not_assessed", basis: "reviewed", text }, { help: "concept" });
   }
   if (req.kind === "hint") return foothold();
   if (req.scoped) return make({ action: "check_move", scope: "Only what you asked", assessment: "uncertain",

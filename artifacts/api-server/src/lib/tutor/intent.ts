@@ -63,7 +63,7 @@ export function checkArithmetic(left: string, right: string) {
 
 export function checkPrediction(message: string, cases: { got: string; gotAliases: string[]; expected: string }): "correct" | "incorrect" | "none" {
   const text = message.toLowerCase().replace(/\[[^\]]*\]/g, " ").replace(/\bzero\b/g, "0");
-  const tokens = text.match(/-?\d+(?:\.\d+)?|[a-z]+/g) ?? [];
+  const tokens: string[] = text.match(/-?\d+(?:\.\d+)?|[a-z]+/g) ?? [];
   if (tokens.includes(cases.got.toLowerCase()) || cases.gotAliases.some(alias => text.includes(alias))) return "correct";
   return tokens.includes(cases.expected.toLowerCase()) ? "incorrect" : "none";
 }
