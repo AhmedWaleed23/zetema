@@ -29,12 +29,20 @@ import type {
   HelpfulInput,
   ImageInput,
   ImageReservation,
+  LearningRecord,
   Problem,
   ProblemDetail,
+  ProblemSummary,
   ReportInput,
   Rewards,
   Submission,
-  Transcription
+  Transcription,
+  TutorDraftInput,
+  TutorModeInput,
+  TutorRevealInput,
+  TutorSession,
+  TutorStartInput,
+  TutorTurnInput
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -214,9 +222,9 @@ export const getListProblemsUrl = () => {
   return `/api/problems`
 }
 
-export const listProblems = async ( options?: Parameters<typeof customFetch>[1]): Promise<Problem[]> => {
+export const listProblems = async ( options?: Parameters<typeof customFetch>[1]): Promise<ProblemSummary[]> => {
 
-  return customFetch<Problem[]>(getListProblemsUrl(),
+  return customFetch<ProblemSummary[]>(getListProblemsUrl(),
   {
     ...options,
     method: 'GET'
@@ -1372,6 +1380,698 @@ export function useGetDiagnostics<TData = Awaited<ReturnType<typeof getDiagnosti
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetDiagnosticsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStartTutorSessionUrl = () => {
+
+
+
+
+  return `/api/tutor/sessions`
+}
+
+export const startTutorSession = async (tutorStartInput: TutorStartInput, options?: Parameters<typeof customFetch>[1]): Promise<TutorSession> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TutorSession>(getStartTutorSessionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(tutorStartInput)
+  }
+);}
+
+
+
+
+
+export const getStartTutorSessionMutationKey = () => ['startTutorSession'] as const;
+
+export const getStartTutorSessionMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTutorSession>>, TError,StartTutorSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startTutorSession>>, TError,StartTutorSessionMutationVariables, TContext> => {
+
+const mutationKey = getStartTutorSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startTutorSession>>, StartTutorSessionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  startTutorSession(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartTutorSessionMutationResult = NonNullable<Awaited<ReturnType<typeof startTutorSession>>>
+    export type StartTutorSessionMutationBody = BodyType<TutorStartInput>
+    export type StartTutorSessionMutationError = ErrorType<unknown>
+    export type StartTutorSessionMutationVariables = {data: BodyType<TutorStartInput>}
+
+    export const useStartTutorSession = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTutorSession>>, TError,StartTutorSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof startTutorSession>>,
+        TError,
+        StartTutorSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartTutorSessionMutationOptions(options));
+    }
+
+export const getGetTutorSessionUrl = (id: string,) => {
+
+
+
+
+  return `/api/tutor/sessions/${id}`
+}
+
+export const getTutorSession = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<TutorSession> => {
+
+  return customFetch<TutorSession>(getGetTutorSessionUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTutorSessionQueryKey = (id: string,) => {
+    return [
+    `/api/tutor/sessions/${id}`
+    ] as const;
+    }
+
+
+export const getGetTutorSessionQueryOptions = <TData = Awaited<ReturnType<typeof getTutorSession>>, TError = ErrorType<unknown>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTutorSession>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTutorSessionQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTutorSession>>> = ({ signal }) => getTutorSession(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTutorSession>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTutorSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getTutorSession>>>
+export type GetTutorSessionQueryError = ErrorType<unknown>
+
+
+
+export function useGetTutorSession<TData = Awaited<ReturnType<typeof getTutorSession>>, TError = ErrorType<unknown>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTutorSession>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTutorSessionQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSetTutorModeUrl = (id: string,) => {
+
+
+
+
+  return `/api/tutor/sessions/${id}/mode`
+}
+
+export const setTutorMode = async (id: string,
+    tutorModeInput: TutorModeInput, options?: Parameters<typeof customFetch>[1]): Promise<TutorSession> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TutorSession>(getSetTutorModeUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(tutorModeInput)
+  }
+);}
+
+
+
+
+
+export const getSetTutorModeMutationKey = () => ['setTutorMode'] as const;
+
+export const getSetTutorModeMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setTutorMode>>, TError,SetTutorModeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setTutorMode>>, TError,SetTutorModeMutationVariables, TContext> => {
+
+const mutationKey = getSetTutorModeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setTutorMode>>, SetTutorModeMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  setTutorMode(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetTutorModeMutationResult = NonNullable<Awaited<ReturnType<typeof setTutorMode>>>
+    export type SetTutorModeMutationBody = BodyType<TutorModeInput>
+    export type SetTutorModeMutationError = ErrorType<unknown>
+    export type SetTutorModeMutationVariables = {id: string;data: BodyType<TutorModeInput>}
+
+    export const useSetTutorMode = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setTutorMode>>, TError,SetTutorModeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setTutorMode>>,
+        TError,
+        SetTutorModeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetTutorModeMutationOptions(options));
+    }
+
+export const getSaveTutorDraftUrl = (id: string,) => {
+
+
+
+
+  return `/api/tutor/sessions/${id}/draft`
+}
+
+export const saveTutorDraft = async (id: string,
+    tutorDraftInput: TutorDraftInput, options?: Parameters<typeof customFetch>[1]): Promise<TutorSession> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TutorSession>(getSaveTutorDraftUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(tutorDraftInput)
+  }
+);}
+
+
+
+
+
+export const getSaveTutorDraftMutationKey = () => ['saveTutorDraft'] as const;
+
+export const getSaveTutorDraftMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveTutorDraft>>, TError,SaveTutorDraftMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveTutorDraft>>, TError,SaveTutorDraftMutationVariables, TContext> => {
+
+const mutationKey = getSaveTutorDraftMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveTutorDraft>>, SaveTutorDraftMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  saveTutorDraft(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SaveTutorDraftMutationResult = NonNullable<Awaited<ReturnType<typeof saveTutorDraft>>>
+    export type SaveTutorDraftMutationBody = BodyType<TutorDraftInput>
+    export type SaveTutorDraftMutationError = ErrorType<unknown>
+    export type SaveTutorDraftMutationVariables = {id: string;data: BodyType<TutorDraftInput>}
+
+    export const useSaveTutorDraft = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveTutorDraft>>, TError,SaveTutorDraftMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof saveTutorDraft>>,
+        TError,
+        SaveTutorDraftMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveTutorDraftMutationOptions(options));
+    }
+
+export const getPrepareTutorReferenceUrl = (id: string,) => {
+
+
+
+
+  return `/api/tutor/sessions/${id}/prepare`
+}
+
+export const prepareTutorReference = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<TutorSession> => {
+
+  return customFetch<TutorSession>(getPrepareTutorReferenceUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPrepareTutorReferenceMutationKey = () => ['prepareTutorReference'] as const;
+
+export const getPrepareTutorReferenceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof prepareTutorReference>>, TError,PrepareTutorReferenceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof prepareTutorReference>>, TError,PrepareTutorReferenceMutationVariables, TContext> => {
+
+const mutationKey = getPrepareTutorReferenceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof prepareTutorReference>>, PrepareTutorReferenceMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  prepareTutorReference(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PrepareTutorReferenceMutationResult = NonNullable<Awaited<ReturnType<typeof prepareTutorReference>>>
+
+    export type PrepareTutorReferenceMutationError = ErrorType<unknown>
+    export type PrepareTutorReferenceMutationVariables = {id: string}
+
+    export const usePrepareTutorReference = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof prepareTutorReference>>, TError,PrepareTutorReferenceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof prepareTutorReference>>,
+        TError,
+        PrepareTutorReferenceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPrepareTutorReferenceMutationOptions(options));
+    }
+
+export const getSubmitTutorTurnUrl = (id: string,) => {
+
+
+
+
+  return `/api/tutor/sessions/${id}/turns`
+}
+
+export const submitTutorTurn = async (id: string,
+    tutorTurnInput: TutorTurnInput, options?: Parameters<typeof customFetch>[1]): Promise<TutorSession> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TutorSession>(getSubmitTutorTurnUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(tutorTurnInput)
+  }
+);}
+
+
+
+
+
+export const getSubmitTutorTurnMutationKey = () => ['submitTutorTurn'] as const;
+
+export const getSubmitTutorTurnMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitTutorTurn>>, TError,SubmitTutorTurnMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof submitTutorTurn>>, TError,SubmitTutorTurnMutationVariables, TContext> => {
+
+const mutationKey = getSubmitTutorTurnMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof submitTutorTurn>>, SubmitTutorTurnMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  submitTutorTurn(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SubmitTutorTurnMutationResult = NonNullable<Awaited<ReturnType<typeof submitTutorTurn>>>
+    export type SubmitTutorTurnMutationBody = BodyType<TutorTurnInput>
+    export type SubmitTutorTurnMutationError = ErrorType<unknown>
+    export type SubmitTutorTurnMutationVariables = {id: string;data: BodyType<TutorTurnInput>}
+
+    export const useSubmitTutorTurn = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitTutorTurn>>, TError,SubmitTutorTurnMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof submitTutorTurn>>,
+        TError,
+        SubmitTutorTurnMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSubmitTutorTurnMutationOptions(options));
+    }
+
+export const getRevealTutorStepUrl = (id: string,) => {
+
+
+
+
+  return `/api/tutor/sessions/${id}/reveal`
+}
+
+export const revealTutorStep = async (id: string,
+    tutorRevealInput: TutorRevealInput, options?: Parameters<typeof customFetch>[1]): Promise<TutorSession> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TutorSession>(getRevealTutorStepUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(tutorRevealInput)
+  }
+);}
+
+
+
+
+
+export const getRevealTutorStepMutationKey = () => ['revealTutorStep'] as const;
+
+export const getRevealTutorStepMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revealTutorStep>>, TError,RevealTutorStepMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof revealTutorStep>>, TError,RevealTutorStepMutationVariables, TContext> => {
+
+const mutationKey = getRevealTutorStepMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revealTutorStep>>, RevealTutorStepMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  revealTutorStep(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevealTutorStepMutationResult = NonNullable<Awaited<ReturnType<typeof revealTutorStep>>>
+    export type RevealTutorStepMutationBody = BodyType<TutorRevealInput>
+    export type RevealTutorStepMutationError = ErrorType<unknown>
+    export type RevealTutorStepMutationVariables = {id: string;data: BodyType<TutorRevealInput>}
+
+    export const useRevealTutorStep = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revealTutorStep>>, TError,RevealTutorStepMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof revealTutorStep>>,
+        TError,
+        RevealTutorStepMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRevealTutorStepMutationOptions(options));
+    }
+
+export const getStartTutorFollowUpUrl = (id: string,) => {
+
+
+
+
+  return `/api/tutor/sessions/${id}/follow-up`
+}
+
+export const startTutorFollowUp = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<TutorSession> => {
+
+  return customFetch<TutorSession>(getStartTutorFollowUpUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getStartTutorFollowUpMutationKey = () => ['startTutorFollowUp'] as const;
+
+export const getStartTutorFollowUpMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTutorFollowUp>>, TError,StartTutorFollowUpMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startTutorFollowUp>>, TError,StartTutorFollowUpMutationVariables, TContext> => {
+
+const mutationKey = getStartTutorFollowUpMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startTutorFollowUp>>, StartTutorFollowUpMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  startTutorFollowUp(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartTutorFollowUpMutationResult = NonNullable<Awaited<ReturnType<typeof startTutorFollowUp>>>
+
+    export type StartTutorFollowUpMutationError = ErrorType<unknown>
+    export type StartTutorFollowUpMutationVariables = {id: string}
+
+    export const useStartTutorFollowUp = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTutorFollowUp>>, TError,StartTutorFollowUpMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof startTutorFollowUp>>,
+        TError,
+        StartTutorFollowUpMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartTutorFollowUpMutationOptions(options));
+    }
+
+export const getGetLearningRecordUrl = () => {
+
+
+
+
+  return `/api/tutor/record`
+}
+
+export const getLearningRecord = async ( options?: Parameters<typeof customFetch>[1]): Promise<LearningRecord> => {
+
+  return customFetch<LearningRecord>(getGetLearningRecordUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetLearningRecordQueryKey = () => {
+    return [
+    `/api/tutor/record`
+    ] as const;
+    }
+
+
+export const getGetLearningRecordQueryOptions = <TData = Awaited<ReturnType<typeof getLearningRecord>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLearningRecord>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLearningRecordQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLearningRecord>>> = ({ signal }) => getLearningRecord({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLearningRecord>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetLearningRecordQueryResult = NonNullable<Awaited<ReturnType<typeof getLearningRecord>>>
+export type GetLearningRecordQueryError = ErrorType<unknown>
+
+
+
+export function useGetLearningRecord<TData = Awaited<ReturnType<typeof getLearningRecord>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLearningRecord>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetLearningRecordQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

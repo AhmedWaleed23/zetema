@@ -4,10 +4,12 @@
  * Api
  * OpenAPI spec version: 0.1.0
  */
+import type { FailureCategory } from './failureCategory';
 
 export interface Failure {
   classification: string;
   message: string;
   /** @nullable */
   retryAfter?: string | null;
+  category?: FailureCategory;
 }

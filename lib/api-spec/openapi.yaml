@@ -28,10 +28,10 @@ paths:
       operationId: listProblems
       responses:
         "200":
-          description: Visible problems
+          description: Visible problems without solution content
           content:
             application/json:
-              schema: { type: array, items: { $ref: "#/components/schemas/Problem" } }
+              schema: { type: array, items: { $ref: "#/components/schemas/ProblemSummary" } }
   /problems/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -208,6 +208,126 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Diagnostics" }
+  /tutor/sessions:
+    post:
+      operationId: startTutorSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TutorStartInput" }
+      responses:
+        "200":
+          description: Started or resumed private practice session without solution content
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TutorSession" }
+  /tutor/sessions/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getTutorSession
+      responses:
+        "200":
+          description: Own practice session with only the help already delivered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TutorSession" }
+  /tutor/sessions/{id}/mode:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: setTutorMode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TutorModeInput" }
+      responses:
+        "200":
+          description: Mode changed; work and delivered help are kept
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TutorSession" }
+  /tutor/sessions/{id}/draft:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: saveTutorDraft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TutorDraftInput" }
+      responses:
+        "200":
+          description: Saved private attempt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TutorSession" }
+  /tutor/sessions/{id}/prepare:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: prepareTutorReference
+      responses:
+        "200":
+          description: Private reference prepared, or an explicit unavailable state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TutorSession" }
+  /tutor/sessions/{id}/turns:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: submitTutorTurn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TutorTurnInput" }
+      responses:
+        "200":
+          description: Attempt saved and one scoped reply delivered or marked unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TutorSession" }
+  /tutor/sessions/{id}/reveal:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: revealTutorStep
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TutorRevealInput" }
+      responses:
+        "200":
+          description: Exactly the requested reveal, recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TutorSession" }
+  /tutor/sessions/{id}/follow-up:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: startTutorFollowUp
+      responses:
+        "200":
+          description: Follow-up session, or the original session when no checked follow-up exists
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TutorSession" }
+  /tutor/record:
+    get:
+      operationId: getLearningRecord
+      responses:
+        "200":
+          description: Own private learning record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LearningRecord" }
 components:
   schemas:
     HealthStatus:
@@ -329,6 +449,7 @@ components:
         classification: { type: string }
         message: { type: string }
         retryAfter: { type: [string, "null"] }
+        category: { type: string, enum: [invalid_feedback, provider_limit, app_limit, provider_unavailable, unknown] }
     ImageInput:
       type: object
       additionalProperties: false
@@ -422,3 +543,166 @@ components:
         cacheHits: { type: integer }
         totalTokens: { type: [integer, "null"] }
         reasoningTokens: { type: [integer, "null"] }
+    ProblemSummary:
+      type: object
+      required: [id, title, subject, text, tags, checked, flagged, publishedCount]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        subject: { type: string, enum: [maths, programming] }
+        text: { type: string }
+        tags: { type: array, items: { type: string } }
+        checked: { type: boolean }
+        flagged: { type: boolean }
+        publishedCount: { type: integer }
+        shared: { type: boolean }
+        isOwner: { type: boolean }
+    TutorStartInput:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        problemId: { type: string, maxLength: 100 }
+        submissionId: { type: string, maxLength: 100 }
+        restartOf: { type: string, maxLength: 100 }
+        mode: { type: string, enum: [try, concept, steps] }
+    TutorModeInput:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode: { type: string, enum: [try, concept, steps] }
+    TutorDraftInput:
+      type: object
+      additionalProperties: false
+      required: [draft, expectedRevision]
+      properties:
+        draft: { type: string, maxLength: 12000 }
+        expectedRevision: { type: integer, minimum: 0 }
+    TutorTurnInput:
+      type: object
+      additionalProperties: false
+      required: [turnId, revision, draft]
+      properties:
+        turnId: { type: string, minLength: 8, maxLength: 64 }
+        revision: { type: integer, minimum: 0 }
+        draft: { type: string, maxLength: 12000 }
+        message: { type: string, maxLength: 2000 }
+        help: { type: string, enum: [check, concept, hint, step, all_steps] }
+    TutorRevealInput:
+      type: object
+      additionalProperties: false
+      required: [turnId, amount]
+      properties:
+        turnId: { type: string, minLength: 8, maxLength: 64 }
+        amount: { type: string, enum: [next, all, why] }
+        index: { type: integer, minimum: 1, maximum: 30 }
+    TutorStep:
+      type: object
+      required: [index, show, code]
+      properties:
+        index: { type: integer }
+        show: { type: string }
+        code: { type: [string, "null"] }
+        why: { type: [string, "null"] }
+        hasWhy: { type: boolean }
+    TutorReply:
+      type: object
+      required: [action, text, scope, assessment, basis]
+      properties:
+        action: { type: string, enum: [check_move, explain_concept, reveal_step, compare_cases, test_method, verdict, clarify, foothold, unavailable] }
+        text: { type: string }
+        scope: { type: [string, "null"] }
+        assessment: { type: string, enum: [supported, contradicted, uncertain, not_assessed] }
+        basis: { type: string, enum: [rule, reviewed, model, none] }
+        steps: { type: array, items: { $ref: "#/components/schemas/TutorStep" } }
+    TutorTurn:
+      type: object
+      required: [id, kind, status, revision, message, help, reply, notice, createdAt]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [ask, attempt, reveal, mode] }
+        status: { type: string, enum: [pending, delivered, unavailable, stale] }
+        revision: { type: integer }
+        message: { type: string }
+        help: { type: [string, "null"] }
+        reply:
+          anyOf:
+            - { $ref: "#/components/schemas/TutorReply" }
+            - { type: "null" }
+        notice: { type: [string, "null"] }
+        createdAt: { type: string }
+    TutorSession:
+      type: object
+      required: [id, kind, mode, stage, attempt, parentSessionId, problem, draft, revision, reference, steps, turns, priorExposure, followUp, solutionProblemId, firstAttemptRecorded, practiceAfterFeedback, aiAvailable]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [original, followup] }
+        mode: { type: string, enum: [try, concept, steps] }
+        stage: { type: string, enum: [working, solved] }
+        attempt: { type: integer }
+        parentSessionId: { type: [string, "null"] }
+        problem:
+          type: object
+          required: [label, subject, text]
+          properties:
+            label: { type: string }
+            subject: { type: string, enum: [maths, programming] }
+            text: { type: string }
+        draft: { type: string }
+        revision: { type: integer }
+        reference:
+          type: object
+          required: [status, note, reviewed]
+          properties:
+            status: { type: string, enum: [ready, pending, unavailable, needs_clarification] }
+            note: { type: string }
+            reviewed: { type: boolean }
+        steps:
+          type: object
+          required: [available, total, full, nextIsLast, nextContainsAnswer, revealed]
+          properties:
+            available: { type: boolean }
+            total: { type: [integer, "null"] }
+            full: { type: boolean }
+            nextIsLast: { type: boolean }
+            nextContainsAnswer: { type: boolean }
+            revealed: { type: array, items: { $ref: "#/components/schemas/TutorStep" } }
+        turns: { type: array, items: { $ref: "#/components/schemas/TutorTurn" } }
+        priorExposure:
+          type: object
+          required: [solutionSeen, earlierAttempts]
+          properties:
+            solutionSeen: { type: boolean }
+            earlierAttempts: { type: integer }
+        followUp:
+          type: object
+          required: [status, sessionId, note]
+          properties:
+            status: { type: string, enum: [none, available, started, unavailable] }
+            sessionId: { type: [string, "null"] }
+            note: { type: string }
+        solutionProblemId: { type: [string, "null"] }
+        firstAttemptRecorded: { type: boolean }
+        practiceAfterFeedback: { type: boolean }
+        aiAvailable: { type: boolean }
+    LearningRecordEntry:
+      type: object
+      required: [sessionId, kind, task, attempt, startedAt, status, help, observation, notes, withheld]
+      properties:
+        sessionId: { type: string }
+        kind: { type: string, enum: [original, followup] }
+        task: { type: string }
+        attempt: { type: integer }
+        startedAt: { type: string }
+        status: { type: string, enum: [in_progress, completed] }
+        help: { type: array, items: { type: string } }
+        observation: { type: [string, "null"] }
+        notes: { type: array, items: { type: string } }
+        withheld: { type: boolean }
+    LearningRecord:
+      type: object
+      required: [entries, note]
+      properties:
+        note: { type: string }
+        entries: { type: array, items: { $ref: "#/components/schemas/LearningRecordEntry" } }
