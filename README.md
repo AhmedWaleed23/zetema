@@ -15,6 +15,12 @@ On the hosted app’s landing page, use the **Solution**, **First draft**, and *
 
 Drafts and detailed review feedback are private. Publication requires an explicit action and an eligible review for the current solution.
 
+## The next version
+
+What if a student wants help *before* seeing the solution? For the Ghaia internship competition, we’re designing an adaptive tutor for programming fundamentals. A student could try first, ask for the concept, or reveal a worked step. Someone asking “Is this valid Python?” would get a syntax check. Someone asking “Will this work for every input?” could get a small case to test. A fresh problem would give them a chance to use the same reasoning independently.
+
+The tutor branch currently contains the design and acceptance cases. [Read the build brief](https://github.com/AhmedWaleed23/explainit/blob/adaptive-tutor/docs/adaptive-tutor/BUILD-BRIEF.md) or [follow a student interaction through the code](https://github.com/AhmedWaleed23/explainit/blob/adaptive-tutor/docs/adaptive-tutor/LEARN-THE-CODE.md).
+
 ## Stack
 
 - **Web:** React, TypeScript, Vite, Tailwind CSS, KaTeX, and MathLive.
