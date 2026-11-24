@@ -183,6 +183,59 @@ async function reviewedJourney(greatest: string) {
   console.info("PASS reviewed journey through the service: scoped check, counterexample, repair, follow-up with separate first attempt, deferred and private record, repeat exposure, help accounting, no publication side effects");
 }
 
+async function learnerFollowUps(greatest: string) {
+  const owner = await learner();
+  const problemText = "Write a Python function longest_alternating_run(nums) that returns the starting index and length of the longest contiguous run whose adjacent integers alternate between even and odd. Break ties by choosing the earliest run. Return (-1, 0) for an empty list.";
+  const submission = await confirmSubmission(owner, problemText);
+  const draft = "def longest_alternating_run(nums):\n    if not nums: return (-1, 0)";
+  const pending = await startSession(owner, { submissionId: submission.id, mode: "try" });
+  completions = 0;
+  let practice = await turn(pending, owner, "we define the function first and we give one input which is supposed to be a list?", { draft });
+  assert.equal(last(practice).reply.scope, "Function input only");
+  assert.equal(last(practice).reply.text, "Yes. nums is the one parameter, and it receives a list.");
+  assert.equal(practice.firstAttemptRecorded, false);
+  assert.deepEqual(practice.steps.revealed, []);
+  assert.equal(completions, 0);
+
+  const followUp = "Only tell me whether that guard runs when the list is empty.";
+  onCompletion = async () => { throw new DOMException("fixture timeout", "TimeoutError"); };
+  practice = await turn(practice, owner, followUp);
+  const saved = StartTutorSessionResponse.parse(await getSession(owner, practice.id));
+  assert.equal(last(saved).status, "unavailable");
+  assert.equal(last(saved).reply, null);
+  assert.match(last(saved).notice, /work is saved/i);
+  assert.equal(last(saved).message, followUp);
+  assert.equal(last(saved).revision, saved.revision);
+  assert.equal(saved.draft, draft);
+  assert.deepEqual((await pool.query("SELECT state->'help' AS help FROM tutor_sessions WHERE id=$1", [saved.id])).rows[0].help, ["scoped_check"]);
+  assert.equal(completions, 1);
+  onCompletion = async (body) => {
+    const { untrusted_data: request } = JSON.parse(body.messages[1].content);
+    assert.equal(request.learner_message, followUp);
+    assert.equal(request.learner_attempt, draft);
+    return modelTurn({ action: "check_move", reply: "Yes. An empty list makes that condition true." });
+  };
+  practice = await turn(saved, owner, last(saved).message);
+  assert.equal(last(practice).reply.basis, "model");
+  assert.equal(practice.draft, draft);
+  assert.equal(completions, 2);
+
+  let reviewed = await startSession(owner, { problemId: greatest, mode: "try" });
+  reviewed = await turn(reviewed, owner, "", {
+    draft: "def greatest(nums):\n    max = 0\n    for i in nums:\n        if i > max:\n            max = i\n    return max", help: "check",
+  });
+  assert.equal(last(reviewed).reply.action, "compare_cases");
+  reviewed = await turn(reviewed, owner, "I am not getting why is it wrong");
+  assert.equal(last(reviewed).reply.action, "test_method");
+  assert.match(last(reviewed).reply.text, /\[-8, -3\].*start at 0.*first item/i);
+  assert.equal(HIDDEN.test(last(reviewed).reply.text), false);
+  assert.deepEqual(reviewed.steps.revealed, []);
+  reviewed = await turn(reviewed, owner, "It stays zero on the second list");
+  assert.match(last(reviewed).reply.text, /^Right:/);
+  assert.equal(completions, 2);
+  console.info("PASS learner transcripts: direct input confirmation, follow-up grounded in the same counterexample, and timeout retry with the saved draft");
+}
+
 async function modelBoundaries(greatest: string) {
   const a = await learner();
   let s = await startSession(a, { problemId: greatest, mode: "try" });
@@ -383,6 +436,7 @@ async function main() {
     const greatest = await problem(REVIEWED_PROBLEMS[0]!);
     await modes(greatest);
     await reviewedJourney(greatest);
+    await learnerFollowUps(greatest);
     await modelBoundaries(greatest);
     await unseenProblem();
     await exposure(greatest);

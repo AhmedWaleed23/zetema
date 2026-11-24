@@ -5,7 +5,7 @@ export type Request = (
   | { kind: "syntax_check"; code: string | null }
   | { kind: "arithmetic_check"; left: string; right: string }
   | { kind: "reveal"; amount: "next" | "all" }
-  | { kind: "concept" } | { kind: "hint" } | { kind: "stuck" } | { kind: "hold" }
+  | { kind: "concept" } | { kind: "hint" } | { kind: "stuck" } | { kind: "hold" } | { kind: "list_input" }
   | { kind: "attempt"; claimsGeneral: boolean; bare: boolean }
 ) & { scoped: boolean };
 
@@ -58,11 +58,19 @@ export function classify(message: string, draft: string, help: Help | null): Req
   if (reveal) return { kind: "reveal", amount: reveal, scoped };
   const requestedHelp = m.replace(DECLINED_HELP, "");
   if (/\b(hint|clue|nudge)\b/.test(requestedHelp)) return { kind: "hint", scoped };
+  if (/\b(?:one|single) (?:input|argument|parameter)\b[^.!?]*\b(?:a |the )?list\b/.test(m) &&
+    (/\?$/.test(m) || /^(?:is|does|do|can|should)\b/.test(m))) return { kind: "list_input", scoped };
   const ownWork = /\[\s*-?\d/.test(message) || /\bmy (code|function|method|answer|rule|loop|program)\b/.test(m);
   if (!ownWork && (/\bwhat (is|are|does|do|'s)\b[^?]*\b(mean|for|supposed|remember|represent|purpose)\b|\bwhy (do|does|is|are|would|should)\b|\bi (don'?t|do not) (understand|get) (what|why|the|this|that)\b|\b(explain|teach)\b|\bhow does\b[^?]*\bwork\b|\bwhat'?s the (point|idea|concept)\b/.test(m))) return { kind: "concept", scoped };
   if (requestedHelp !== m) return { kind: "hold", scoped };
   if (/\b(stuck|no idea|(don'?t|do not) know|not sure (how|where|what)|where (do i|to|should i) (start|begin)|\blost\b|confused|can'?t (start|figure)|help me|give up)\b/.test(m)) return { kind: "stuck", scoped };
   return attempt;
+}
+
+export function asksWhyItFailed(message: string) {
+  const question = message.toLowerCase().trim();
+  return /^why[?!.]*$/.test(question) ||
+    /\bwhy\s+(?:(?:is|was) (?:it|that|this|my (?:answer|code|method|approach)) (?:wrong|incorrect)|(?:doesn['’]t|didn['’]t) (?:it|that|this) work|(?:did|does) (?:it|that|this) fail|(?:it|that|this) (?:is wrong|fails))\b/.test(question);
 }
 
 const KEYWORDS = new Set("False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield".split(" "));

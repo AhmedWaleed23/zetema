@@ -42,7 +42,16 @@ async function main() {
     await blocked("application-wide rolling 24 hours",23*3600);
     await add("learner","10 seconds",false,2);
     await blocked("application-wide rolling 24 hours",23*3600); // Latest of all scopes.
-    console.info("PASS exact rolling retry times, failed-attempt counting, cache exemptions, per-user and global caps");
+    process.env.EXPLAINIT_LOCAL_UNCAPPED_INFERENCE = "1";
+    process.env.HARNESS_HOST = "127.0.0.1";
+    process.env.NODE_ENV = "development";
+    await assertInferenceBudget(client,"learner");
+    process.env.HARNESS_HOST = "0.0.0.0";
+    await blocked("application-wide rolling 24 hours",23*3600);
+    process.env.HARNESS_HOST = "127.0.0.1";
+    process.env.NODE_ENV = "production";
+    await blocked("application-wide rolling 24 hours",23*3600);
+    console.info("PASS rolling limits, cache exemptions, failed-attempt counting, and the localhost development override");
   } finally {
     await client.query("ROLLBACK");
     client.release();

@@ -17,7 +17,7 @@ function session(taskId: string, params = { lower: null as number | null }, role
     get state() { return state; },
     say(message: string, opts: { draft?: string; help?: Help } = {}) {
       if (opts.draft !== undefined && opts.draft !== draft) { draft = opts.draft; revision++; }
-      const d = decide({ task, state, draft, message, help: opts.help ?? null, role, revision });
+      const d = decide({ task, problemText: task.prompt ?? GREATEST, state, draft, message, help: opts.help ?? null, role, revision });
       if ("reveal" in d) {
         const r = revealSteps(state, task.steps(0), d.reveal, role);
         state = r.state; if (r.help) state.help.push(r.help);

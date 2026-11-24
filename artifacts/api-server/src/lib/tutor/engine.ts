@@ -1,5 +1,5 @@
 import type { Cases, Finding, Step, Task } from "./types";
-import { type Help, classify, checkAssignment, checkArithmetic, checkPrediction } from "./intent";
+import { type Help, asksWhyItFailed, classify, checkAssignment, checkArithmetic, checkPrediction } from "./intent";
 import { followUpFor } from "./bank";
 
 export type Action = "check_move" | "explain_concept" | "reveal_step" | "compare_cases" | "test_method" | "verdict" | "clarify" | "foothold" | "unavailable";
@@ -81,8 +81,8 @@ export function recordAttempt(st: TutorState, revision: number, finding: Pick<Fi
     result, targetEvidence: finding.targetEvidence, target: finding.target });
 }
 
-export function decide(input: { task: Task; state: TutorState; draft: string; message: string; help: Help | null; role: "original" | "followup"; revision: number }): Decision | { reveal: "next" | "all" } {
-  const { task, draft, message, help, revision } = input;
+export function decide(input: { task: Task; problemText: string; state: TutorState; draft: string; message: string; help: Help | null; role: "original" | "followup"; revision: number }): Decision | { reveal: "next" | "all" } {
+  const { task, problemText, draft, message, help, revision } = input;
   const st = structuredClone(input.state);
   const req = classify(message, draft, help);
   const make = (reply: Omit<Reply, "scope" | "basis"> & Partial<Pick<Reply, "scope" | "basis">>, extra: Partial<Decision> = {}): Decision => {
@@ -107,6 +107,27 @@ export function decide(input: { task: Task; state: TutorState; draft: string; me
   }
   if (req.kind === "reveal") return { reveal: req.amount };
   if (req.kind === "hold") return make({ action: "clarify", text: "I'll leave the worked steps hidden. Is there something specific you'd like me to check?", assessment: "not_assessed" });
+  if (req.kind === "list_input") {
+    const signature = /^\s*def\s+(\w+)\s*\(\s*([A-Za-z_]\w*)\s*\)/m.exec(draft);
+    if (task.subject === "programming" && signature &&
+      new RegExp(`\\b${signature[1]}\\s*\\(\\s*${signature[2]}\\s*\\)`).test(problemText) &&
+      /\b(?:(?:nonempty|empty) list|list of|takes a list|given a list)\b/i.test(problemText)) {
+      return make({ action: "check_move", scope: "Function input only", assessment: "not_assessed",
+        text: `Yes. ${signature[2]} is the one parameter, and it receives a list.` }, { help: "scoped_check" });
+    }
+    return make({ action: "check_move", scope: "Function input only", assessment: "uncertain",
+      text: "I couldn't confirm the function's input from the problem and your draft." }, { needsModel: "narrow" });
+  }
+  if (!help && !req.scoped && st.pending && (req.kind === "concept" || req.kind === "attempt" || req.kind === "stuck") && asksWhyItFailed(message)) {
+    const { cases, target } = st.pending;
+    const current = task.evaluate(draft.trim() ? draft : st.methodText, "");
+    if (current.target === target && current.cases?.fail === cases.fail && current.cases.got === cases.got) {
+      return make({ action: "test_method", assessment: "not_assessed",
+        text: `Go back to ${cases.fail}. Your rule is to ${current.reflect}. What happens at the first item, and what is stored after the next one?` },
+      { help: "trace" });
+    }
+    st.pending = null;
+  }
   if (req.kind === "concept") {
     const text = task.topics.find(t => t.match.test(message))?.text ?? task.concept;
     if (!text) return make({ action: "unavailable", assessment: "not_assessed", basis: "none",

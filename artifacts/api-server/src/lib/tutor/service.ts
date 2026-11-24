@@ -222,7 +222,7 @@ export async function submitTurn(owner: string, id: string, input: TurnInput) {
     const revision = input.draft === row.draft ? row.revision : row.revision + 1;
     const { task, data } = await taskFor(client, row);
     const request = { message: input.message, help: input.help };
-    const decision = decide({ task, state: row.state, draft: input.draft, message: input.message, help: input.help, role: row.kind, revision });
+    const decision = decide({ task, problemText: row.problem_text, state: row.state, draft: input.draft, message: input.message, help: input.help, role: row.kind, revision });
     if ("reveal" in decision) {
       const shown = revealSteps(row.state, stepsOf(row, task), decision.reveal, row.kind);
       if (shown.help) shown.state.help.push(shown.help);
@@ -253,6 +253,7 @@ export async function submitTurn(owner: string, id: string, input: TurnInput) {
     referenceUncertain: row.state.reference.status !== "ready", revealedSteps: row.state.reveals.steps, solutionShown: row.state.reveals.full,
   };
   let validated: ReturnType<typeof validateTutorOutput> | null = null, notice: string | null = null, requestId: string | undefined;
+  let retryable = false;
   try {
     requestId = await reserveInference(owner, "tutor_turn");
     const result = await requestStructured(TUTOR_PROMPT, {
@@ -270,6 +271,7 @@ export async function submitTurn(owner: string, id: string, input: TurnInput) {
   } catch (error) {
     if (requestId) await failInference(requestId, error);
     const e = error instanceof AppError ? error : new AppError(503, "Tutor model unavailable.", "unknown");
+    retryable = ["timeout", "transport", "provider_failure"].includes(e.classification);
     notice = failureNotice(e.classification, e.diagnostics.retryAfter);
   }
   await transaction(async client => {
@@ -278,6 +280,11 @@ export async function submitTurn(owner: string, id: string, input: TurnInput) {
     if (rows[0]?.status !== "pending") return;
     if (current.revision !== revision) {
       await client.query("UPDATE tutor_turns SET status='stale',completed_at=now() WHERE session_id=$1 AND id=$2", [id, input.turnId]);
+      return;
+    }
+    if (retryable) {
+      await client.query("UPDATE tutor_turns SET status='unavailable',completed_at=now(),reply=$1 WHERE session_id=$2 AND id=$3",
+        [JSON.stringify({ notice: "The tutor couldn’t finish answering. Your work is saved." }), id, input.turnId]);
       return;
     }
     let state = structuredClone(current.state), reply: Reply & { notice?: string }, solved = false, kind = "ask";

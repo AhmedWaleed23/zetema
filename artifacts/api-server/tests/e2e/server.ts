@@ -25,4 +25,6 @@ app.post("/api/e2e-reset-budget", async (_req, res) => {
   res.json({ ok: true });
 });
 await seedExamples();
-app.listen(Number(process.env.PORT ?? 8080), () => console.info(`UI harness API listening (provider: ${process.env.HARNESS_PROVIDER === "fixture" ? "fixture" : "none"})`));
+app.listen({ port: Number(process.env.PORT ?? 8080), host: process.env.HARNESS_HOST }, () => {
+  console.info(`UI harness API listening (provider: ${process.env.HARNESS_PROVIDER === "fixture" ? "fixture" : "none"})`);
+});

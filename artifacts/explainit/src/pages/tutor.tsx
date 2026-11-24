@@ -4,10 +4,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   useGetTutorSession, getGetTutorSessionQueryKey, getGetLearningRecordQueryKey, startTutorSession, setTutorMode, saveTutorDraft,
   prepareTutorReference, submitTutorTurn, revealTutorStep, startTutorFollowUp,
-  type TutorSession, type TutorTurn, type TutorTurnInputHelp, type TutorModeInputMode,
+  TutorTurnInputHelp, type TutorSession, type TutorTurn, type TutorModeInputMode,
 } from "@workspace/api-client-react";
 import { AlertTriangle, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Footprints, HelpCircle, Lightbulb, Loader2, Lock, PencilLine, Save, Send } from "lucide-react";
 import { MathContent } from "@/components/math-content";
+import { AttemptEditor } from "@/components/attempt-editor";
 import { errMessage, errStatus } from "@/lib/explain";
 
 const MODES: { id: TutorModeInputMode; title: string; body: string; icon: typeof PencilLine }[] = [
@@ -27,14 +28,21 @@ function Code({ children }: { children: string }) {
   return <pre className="math-code mt-2 rounded-xl bg-secondary p-3"><code>{children}</code></pre>;
 }
 
-function Turn({ turn }: { turn: TutorTurn }) {
+function Turn({ turn, onRetry, retryDisabled }: { turn: TutorTurn; onRetry?: () => void; retryDisabled?: boolean }) {
   const reply = turn.reply;
   return (
     <li className="space-y-2" data-testid={`turn-${turn.kind}`}>
       {turn.message && <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-accent px-4 py-2 text-sm text-accent-foreground"><span className="sr-only">You asked: </span>{turn.message}</p>}
       {turn.status === "pending" && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Preparing a reply. Your work is saved.</p>}
       {turn.status === "stale" && <p className="rounded-xl border border-dashed p-3 text-sm text-muted-foreground">A reply arrived for an earlier version of your attempt, so it was not shown.</p>}
-      {turn.status === "unavailable" && <p className="rounded-xl border border-warn bg-warn-soft p-3 text-sm text-warn">No reply was delivered for this request. Nothing was counted as help.</p>}
+      {turn.status === "unavailable" && (
+        <div className="space-y-2 rounded-xl border border-warn bg-warn-soft p-3 text-sm text-warn">
+          <p>{turn.notice ?? "No reply was delivered for this request. Nothing was counted as help."}</p>
+          {onRetry && <button type="button" className={quiet} disabled={retryDisabled} onClick={onRetry}>
+            {turn.help === "check" && !turn.message ? "Retry check" : "Retry same question"}
+          </button>}
+        </div>
+      )}
       {reply && (
         <article className="rounded-2xl border bg-card p-4" data-testid={`reply-${reply.action}`}>
           <header className="flex flex-wrap items-center gap-2 text-xs">
@@ -90,14 +98,14 @@ export default function TutorPage() {
   const save = useMutation({ mutationFn: () => saveTutorDraft(sessionId, { draft, expectedRevision: session!.revision }), onSuccess: apply, onError: fail("Could not save.") });
   const prepare = useMutation({ mutationFn: () => prepareTutorReference(sessionId), onSuccess: apply, onError: fail("Could not prepare a reference.") });
   const ask = useMutation({
-    mutationFn: (input: { text: string; help?: TutorTurnInputHelp }) => {
+    mutationFn: (input: { text: string; help?: TutorTurnInputHelp; retrying?: boolean }) => {
       const body = { revision: session!.revision, draft, ...(input.text ? { message: input.text } : {}), ...(input.help ? { help: input.help } : {}) };
       // A retry of the same request reuses its id, so the server returns the first result instead of acting twice.
       const payload = JSON.stringify(body);
       if (retry.current?.payload !== payload) retry.current = { payload, turnId: crypto.randomUUID() };
       return submitTutorTurn(sessionId, { ...body, turnId: retry.current.turnId });
     },
-    onSuccess: (s) => { retry.current = null; setMessage(""); apply(s); },
+    onSuccess: (s, input) => { retry.current = null; if (!input.retrying) setMessage(""); apply(s); },
     onError: (e) => { if (errStatus(e) !== undefined) retry.current = null; fail("The tutor could not reply.")(e); },
   });
   const show = useMutation({
@@ -132,6 +140,10 @@ export default function TutorPage() {
   const solved = session.stage === "solved";
   const { steps, reference } = session;
   const stepsOpen = session.mode === "steps" || steps.revealed.length > 0;
+  const lastTurn = session.turns.at(-1);
+  const retryTurn = !solved && session.aiAvailable && lastTurn?.status === "unavailable" && lastTurn.revision === session.revision ? lastTurn : null;
+  const retryQuestion = retryTurn ? () => ask.mutate({ text: retryTurn.message,
+    help: Object.values(TutorTurnInputHelp).find(help => help === retryTurn.help), retrying: true }) : undefined;
   const send = (help?: TutorTurnInputHelp) => ask.mutate({ text: help && help !== "check" ? "" : message.trim(), help });
   const reveal = (amount: "next" | "all") => {
     const warns = amount === "all" || steps.nextIsLast || steps.nextContainsAnswer;
@@ -186,10 +198,7 @@ export default function TutorPage() {
         <section aria-labelledby="work-h" className="min-w-0 space-y-3 rounded-3xl border-2 border-primary/25 bg-card p-5 lg:sticky lg:top-24 lg:self-start">
           <h2 id="work-h" className="font-display text-xl font-bold">Your work</h2>
           <p className="text-sm text-muted-foreground">Code, pseudocode or plain words are all fine. It stays here when help arrives.</p>
-          <label htmlFor="attempt" className="sr-only">Your attempt</label>
-          <textarea id="attempt" data-testid="input-attempt" value={draft} maxLength={12000} rows={12} spellCheck={false}
-            onChange={(e) => setDraft(e.target.value)} placeholder="Write your attempt here..."
-            className="w-full resize-y rounded-2xl border bg-background p-4 font-mono text-[0.9rem] leading-relaxed outline-none focus:border-primary" />
+          <AttemptEditor key={session.id} value={draft} onChange={setDraft} programming={session.problem.subject === "programming"} />
           <p className="text-xs text-muted-foreground" aria-live="polite" data-testid="text-attempt-state">{dirty ? "Unsaved changes. They are saved when you ask or check." : session.revision ? `Saved, version ${session.revision}` : "Nothing saved yet"}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={`${btn} bg-primary text-primary-foreground hover:opacity-90`} disabled={busy || !draft.trim()} onClick={() => send("check")} data-testid="button-check">
@@ -203,7 +212,10 @@ export default function TutorPage() {
         <section aria-labelledby="help-h" className="min-w-0 space-y-4">
           <h2 id="help-h" className="font-display text-xl font-bold">Help, when you want it</h2>
           {session.turns.length === 0 && !stepsOpen && <p className="rounded-2xl border border-dashed p-4 text-sm text-muted-foreground" data-testid="text-no-help">Nothing has been shown yet. Ask about one line, ask for an idea, or just work.</p>}
-          <ol className="space-y-4" aria-live="polite" data-testid="list-turns">{session.turns.map((t) => <Turn key={t.id} turn={t} />)}</ol>
+          <ol className="space-y-4" aria-live="polite" data-testid="list-turns">
+            {session.turns.map((t) => <Turn key={t.id} turn={t} retryDisabled={busy || dirty}
+              onRetry={t === retryTurn ? retryQuestion : undefined} />)}
+          </ol>
 
           {stepsOpen && (
             <div className="rounded-2xl border bg-card p-4" data-testid="panel-steps">

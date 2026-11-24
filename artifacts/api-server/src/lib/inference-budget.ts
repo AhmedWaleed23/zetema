@@ -8,6 +8,9 @@ type BudgetClient = { query: (text: string, values: unknown[]) => Promise<{ rows
 // Called inside the existing shared advisory-lock transaction by every AI entry
 // point. Nth newest expiry (not just oldest) handles historical over-cap counts.
 export async function assertInferenceBudget(client: BudgetClient, authorId: string) {
+  if (process.env.NODE_ENV === "development" && process.env.HARNESS_HOST === "127.0.0.1" &&
+    process.env.EXPLAINIT_LOCAL_UNCAPPED_INFERENCE === "1") return;
+
   const { rows } = await client.query(`WITH r AS (
     SELECT author_id,created_at FROM inference_requests
     WHERE created_at>now()-interval '1 day' AND NOT cache_hit
