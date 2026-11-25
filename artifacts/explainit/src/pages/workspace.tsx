@@ -1540,7 +1540,7 @@ function TurnItem({
               </button>
             </p>
           )}
-          {turn.reply.quote && quoteLine && (
+          {turn.reply.quote && quoteLine && turn.reply.quote !== turn.selection?.text && (
             <button
               type="button"
               className="ws-ref mb-1.5"
