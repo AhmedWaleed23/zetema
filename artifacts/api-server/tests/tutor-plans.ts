@@ -1,0 +1,473 @@
+import assert from "node:assert/strict";
+import { checkPlan, type Plan } from "../src/lib/tutor/plan";
+import {
+  gatherEvidence,
+  validateTutor,
+  evidenceOnly,
+  containsCode,
+  type TurnContext,
+  type TutorOutput,
+} from "../src/lib/tutor/turn";
+import { variantDefects } from "../src/lib/tutor/followup";
+import { REVIEWED_PLANS } from "../src/lib/tutor/reviewed";
+import { EXERCISES, FOLLOW_UPS, exercise } from "./fixtures/exercises";
+
+// Tool-level checks with real executions. The expectations below were worked out by hand,
+// independently of the plans' own reference solutions.
+type Expect = {
+  passes: boolean;
+  growth?: "within" | "over" | "unknown";
+  ran?: boolean;
+};
+const EXPECTED: Record<string, Record<string, Expect>> = {
+  boundary: {
+    midpoint: { passes: false, growth: "within" },
+    outward: { passes: true, growth: "over" },
+    linear: { passes: true, growth: "over" },
+    twoSearches: { passes: true, growth: "within" },
+    bisect: { passes: true, growth: "within" },
+    syntaxError: { passes: false, ran: false },
+  },
+  staircase: {
+    memo: { passes: true, growth: "within" },
+    twoVars: { passes: true, growth: "within" },
+    slow: { passes: true, growth: "over" },
+    closedDestination: { passes: false },
+    noBase: { passes: false },
+  },
+  campus: {
+    visitedForever: { passes: false },
+    bestLeft: { passes: true },
+    listResult: { passes: true },
+  },
+  pairs: {
+    values: { passes: false },
+    reuse: { passes: false },
+    quadratic: { passes: true, growth: "over" },
+  },
+  merge: {
+    stopsEarly: { passes: false },
+    pairwise: { passes: true, growth: "within" },
+  },
+  debug: {
+    fixed: { passes: true },
+    original: { passes: false },
+    fragment: { passes: false, ran: false },
+  },
+  vowels: { lowerOnly: { passes: false } },
+};
+const out = (over: Partial<TutorOutput>): TutorOutput => ({
+  move: "assess",
+  text: "Reply.",
+  scope: "",
+  quote: "",
+  show_cases: [],
+  run_input: "",
+  verdict: "none",
+  constraints_met: "not_assessed",
+  idea: "not_assessed",
+  decision: "",
+  decision_basis: "none",
+  preference: "none",
+  ...over,
+});
+
+async function main() {
+  const checks = new Map<string, Awaited<ReturnType<typeof checkPlan>>>();
+  for (const ex of EXERCISES) {
+    const check = await checkPlan(ex.plan);
+    checks.set(ex.key, check);
+    if (ex.plan.language !== "python") {
+      assert.equal(check.executable, false);
+      continue;
+    }
+    assert.equal(
+      check.referenceOk,
+      true,
+      `${ex.key}: the reference passes its cases`,
+    );
+    assert.deepEqual(
+      check.cases
+        .filter((c) => c.status !== "verified")
+        .map((c) => `${c.id} ${c.note}`),
+      [],
+      `${ex.key}: every case is confirmed by the reference and the independent implementation`,
+    );
+    if (ex.plan.scaling)
+      assert.equal(
+        check.scaling.usable,
+        true,
+        `${ex.key}: the reference stays within the stated time limit when measured`,
+      );
+    for (const [name, want] of Object.entries(EXPECTED[ex.key] ?? {})) {
+      const e = await gatherEvidence(
+        `plan-${ex.key}`,
+        ex.plan,
+        check,
+        ex.drafts[name]!,
+      );
+      assert.equal(e.ran, want.ran ?? true, `${ex.key}/${name}: ran`);
+      if (want.ran === false) continue;
+      assert.equal(
+        e.passed === e.total,
+        want.passes,
+        `${ex.key}/${name}: ${e.passed}/${e.total} matched`,
+      );
+      if (want.growth)
+        assert.equal(
+          e.growthVerdict,
+          want.growth,
+          `${ex.key}/${name}: growth ${JSON.stringify(e.growth)}`,
+        );
+    }
+  }
+  for (const { plan } of REVIEWED_PLANS) {
+    const check = await checkPlan(plan);
+    assert.ok(
+      check.referenceOk && check.cases.every((c) => c.status === "verified"),
+      `${plan.title}: reviewed plan passes its own checks`,
+    );
+  }
+
+  // A09: one wrong expected value is caught by the independent implementation and cannot grade anyone.
+  const boundary = exercise("boundary");
+  const wrong: Plan = {
+    ...boundary.plan,
+    cases: boundary.plan.cases.map((c, i) =>
+      i === 4 ? { ...c, expected: "(0, 2)" } : c,
+    ),
+  };
+  const wrongCheck = await checkPlan(wrong);
+  assert.equal(wrongCheck.cases[4]!.status, "conflict");
+  assert.equal(
+    wrongCheck.referenceOk,
+    true,
+    "the reference is not blamed for a wrong expected value",
+  );
+  const correctWork = await gatherEvidence(
+    "plan-wrong",
+    wrong,
+    wrongCheck,
+    boundary.drafts.twoSearches!,
+  );
+  assert.equal(
+    correctWork.passed,
+    correctWork.total,
+    "a correct solution is not marked down by the faulty case",
+  );
+  assert.equal(
+    correctWork.results.some((r) => r.id === "c5"),
+    false,
+  );
+  // A reference that contradicts the assignment's own example is not used at all.
+  const badRef = await checkPlan({
+    ...boundary.plan,
+    reference: boundary.drafts.midpoint!,
+  });
+  assert.equal(badRef.referenceOk, false);
+
+  // D02/D09: what the evidence says about specific drafts.
+  const bCheck = checks.get("boundary")!;
+  const mid = await gatherEvidence(
+    "plan-boundary",
+    boundary.plan,
+    bCheck,
+    boundary.drafts.midpoint!,
+  );
+  assert.ok(
+    mid.failing.some((f) => f.id === "c5" && f.returned !== "(0, 3)"),
+    "the arbitrary-midpoint method fails when every entry matches",
+  );
+  const debug = exercise("debug"),
+    dCheck = checks.get("debug")!;
+  const printing = await gatherEvidence(
+    "plan-debug",
+    debug.plan,
+    dCheck,
+    "def last_negative(values):\n    found = -1\n    for i in range(len(values)):\n        if values[i] < 0:\n            found = i\n    print(found)\n",
+  );
+  assert.ok(
+    printing.results.every((r) => r.returnedNone) &&
+      printing.results[0]!.printed === "3\n",
+    "printing the answer is distinguished from returning it",
+  );
+  const fragment = await gatherEvidence(
+    "plan-debug",
+    debug.plan,
+    dCheck,
+    debug.drafts.fragment!,
+  );
+  assert.match(
+    fragment.reason ?? "",
+    /error before any function|No callable function/,
+  );
+
+  // Validation: the model proposes, real evidence decides.
+  const linear = await gatherEvidence(
+    "plan-boundary",
+    boundary.plan,
+    bCheck,
+    boundary.drafts.linear!,
+  );
+  const two = await gatherEvidence(
+    "plan-boundary",
+    boundary.plan,
+    bCheck,
+    boundary.drafts.twoSearches!,
+  );
+  const ctx = (
+    evidence: typeof mid,
+    draft: string,
+    over: Partial<TurnContext> = {},
+  ): TurnContext => ({
+    plan: boundary.plan,
+    check: bCheck,
+    dependable: true,
+    evidence,
+    action: "check",
+    draft,
+    message: "",
+    selection: "",
+    problem: boundary.text,
+    stepsShown: 0,
+    fullShown: false,
+    noCode: false,
+    followUp: false,
+    lastMove: null,
+    ...over,
+  });
+  const reasons = (raw: unknown, c: TurnContext) => {
+    const v = validateTutor(raw, c);
+    return v.ok ? [] : v.reasons;
+  };
+  assert.deepEqual(
+    reasons(
+      out({ verdict: "solved", constraints_met: "yes" }),
+      ctx(mid, boundary.drafts.midpoint!),
+    ),
+    ["solved_contradicts_run"],
+    "a wrong solution cannot be accepted",
+  );
+  assert.ok(
+    reasons(
+      out({ verdict: "solved", constraints_met: "yes" }),
+      ctx(linear, boundary.drafts.linear!),
+    ).includes("solved_contradicts_measurement"),
+    "correct outputs do not meet a time limit the measurement shows is exceeded",
+  );
+  assert.deepEqual(
+    reasons(
+      out({
+        verdict: "not_yet",
+        constraints_met: "no",
+        text: "This is not logarithmic.",
+      }),
+      ctx(two, boundary.drafts.twoSearches!),
+    ),
+    ["constraint_claim_contradicts_measurement"],
+    "a valid alternative cannot be rejected against the measurement",
+  );
+  assert.deepEqual(
+    reasons(
+      out({
+        verdict: "not_yet",
+        idea: "shown",
+        text: "This differs from the expected solution.",
+      }),
+      ctx(two, boundary.drafts.twoSearches!),
+    ),
+    ["rejection_without_evidence"],
+    "reference mismatch is not grounds for rejection",
+  );
+  const accepted = validateTutor(
+    out({ verdict: "solved", constraints_met: "yes", idea: "shown" }),
+    ctx(two, boundary.drafts.twoSearches!),
+  );
+  assert.ok(
+    accepted.ok && accepted.solved && accepted.assessment?.basis === "executed",
+  );
+  const slowOk = validateTutor(
+    out({
+      verdict: "not_yet",
+      constraints_met: "no",
+      text: "The positions are right on every checked input, but walking over equal entries is linear.",
+    }),
+    ctx(linear, boundary.drafts.linear!),
+  );
+  assert.ok(
+    slowOk.ok &&
+      slowOk.assessment?.output === "passed" &&
+      slowOk.assessment.constraints === "not_met" &&
+      slowOk.assessment.constraintsBasis === "measured",
+  );
+  assert.deepEqual(
+    reasons(
+      out({
+        move: "answer",
+        text: "Yes, that line is valid Python.",
+        show_cases: ["c5"],
+      }),
+      ctx(mid, boundary.drafts.midpoint!, { action: "ask" }),
+    ),
+    ["case_outside_scope"],
+    "a syntax answer cannot carry a counterexample",
+  );
+  assert.deepEqual(
+    reasons(
+      out({
+        move: "predict",
+        text: "What does your code give here?",
+        show_cases: ["c2"],
+      }),
+      ctx(mid, boundary.drafts.midpoint!, { action: "ask" }),
+    ),
+    ["prediction_without_failing_case"],
+  );
+  const predict = validateTutor(
+    out({
+      move: "predict",
+      text: "What does your code give here?",
+      show_cases: ["c5"],
+    }),
+    ctx(mid, boundary.drafts.midpoint!, { action: "ask" }),
+  );
+  assert.ok(
+    predict.ok &&
+      predict.cases[0]!.outcome === "hidden" &&
+      predict.cases[0]!.returned === null,
+    "a prediction shows the input only",
+  );
+  assert.ok(
+    reasons(
+      out({ move: "hint", text: "Add this check:\n    if first == len(values) or values[first] != target:" }),
+      ctx(mid, boundary.drafts.midpoint!, { action: "hint" }),
+    ).includes("reference_disclosed"),
+    "a hint cannot carry a line of the private reference",
+  );
+  assert.deepEqual(
+    reasons(
+      out({ move: "hint", text: "Try writing `lo = mid + 1` there." }),
+      ctx(mid, boundary.drafts.midpoint!, { action: "hint", noCode: true }),
+    ),
+    ["code_against_preference"],
+  );
+  assert.deepEqual(
+    reasons(
+      out({
+        move: "assess",
+        text: "Your function returns (2, 5) for that list.",
+        verdict: "not_yet",
+      }),
+      ctx(mid, boundary.drafts.midpoint!),
+    ),
+    ["unsupported_result"],
+    "an output that no run produced is rejected",
+  );
+  assert.deepEqual(
+    reasons(
+      out({ move: "assess", text: "Fine.", quote: "while lo < hi and done" }),
+      ctx(mid, boundary.drafts.midpoint!),
+    ),
+    ["non_exact_quote"],
+  );
+  assert.deepEqual(
+    reasons(
+      out({ move: "show_step", text: "" }),
+      ctx(mid, boundary.drafts.midpoint!, { action: "hint" }),
+    ),
+    ["unrequested_reveal"],
+    "a hint request never turns into a worked step",
+  );
+  assert.deepEqual(
+    reasons(
+      out({ move: "ask", text: "Which part?" }),
+      ctx(mid, boundary.drafts.midpoint!, { action: "ask", lastMove: "ask" }),
+    ),
+    ["repeated_question"],
+  );
+  assert.deepEqual(
+    reasons(
+      out({
+        move: "hint",
+        text: "Search for the first position whose value is not less than the target, halving the range each time, because the answer is at mid or to its left.",
+      }),
+      ctx(mid, boundary.drafts.midpoint!, { action: "hint" }),
+    ),
+    ["hint_restates_step"],
+  );
+  assert.deepEqual(
+    reasons(
+      out({ verdict: "solved" }),
+      ctx(two, boundary.drafts.twoSearches!, { dependable: false }),
+    ),
+    ["verdict_without_dependable_plan"],
+  );
+  assert.equal(
+    containsCode("Think about what the middle entry tells you."),
+    false,
+  );
+
+  // With no usable model reply, a check still reports exactly what the run showed and nothing more.
+  const only = evidenceOnly(ctx(mid, boundary.drafts.midpoint!));
+  assert.ok(
+    only &&
+      only.assessment.verdict === "none" &&
+      only.cases.length === 1 &&
+      only.cases[0]!.outcome === "mismatch",
+  );
+  assert.equal(
+    evidenceOnly(ctx(mid, boundary.drafts.midpoint!, { action: "ask" })),
+    null,
+    "a question gets no evidence dump",
+  );
+  const allPass = evidenceOnly(ctx(two, boundary.drafts.twoSearches!));
+  assert.ok(
+    allPass &&
+      allPass.assessment.verdict === "none" &&
+      /was not judged/.test(allPass.text),
+    "passing runs alone are not a solved verdict",
+  );
+
+  // E02: defective follow-up proposals are caught before a student sees them.
+  const original = { text: boundary.text, plan: boundary.plan },
+    target = boundary.plan.decisions[0]!;
+  assert.deepEqual(
+    (await variantDefects(FOLLOW_UPS.good, original, target)).defects,
+    [],
+  );
+  assert.ok(
+    (
+      await variantDefects(FOLLOW_UPS.giveaway, original, target)
+    ).defects.includes("giveaway_title"),
+  );
+  assert.ok(
+    (
+      await variantDefects(FOLLOW_UPS.contradictory, original, target)
+    ).defects.includes("contradictory_expected_answer"),
+  );
+  const cosmetic = (await variantDefects(FOLLOW_UPS.cosmetic, original, target))
+    .defects;
+  assert.ok(
+    cosmetic.includes("cosmetic_change") &&
+      cosmetic.includes("original_solution_still_works"),
+    `a number swap is rejected: ${cosmetic}`,
+  );
+  assert.ok(
+    (
+      await variantDefects(FOLLOW_UPS.prerequisite, original, target)
+    ).defects.includes("needs_untaught_knowledge"),
+  );
+  assert.ok(
+    (
+      await variantDefects(FOLLOW_UPS.weakShortcut, original, target)
+    ).defects.includes("shortcut_not_resisted"),
+  );
+  console.log("tutor plan, evidence, validation and follow-up checks passed");
+}
+main().then(
+  () => process.exit(0),
+  (e) => {
+    console.error(e);
+    process.exit(1);
+  },
+);
