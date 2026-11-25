@@ -11,6 +11,7 @@ export type TutorTurnStatus = typeof TutorTurnStatus[keyof typeof TutorTurnStatu
 export const TutorTurnStatus = {
   pending: 'pending',
   delivered: 'delivered',
-  unavailable: 'unavailable',
-  stale: 'stale',
+  retryable: 'retryable',
+  failed: 'failed',
+  superseded: 'superseded',
 } as const;

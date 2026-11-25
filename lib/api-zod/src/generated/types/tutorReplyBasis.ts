@@ -9,8 +9,9 @@ export type TutorReplyBasis = typeof TutorReplyBasis[keyof typeof TutorReplyBasi
 
 
 export const TutorReplyBasis = {
-  rule: 'rule',
-  reviewed: 'reviewed',
   model: 'model',
+  executed: 'executed',
+  prepared: 'prepared',
+  evidence: 'evidence',
   none: 'none',
 } as const;

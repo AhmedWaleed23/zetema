@@ -264,15 +264,6 @@ export interface ProblemSummary {
   isOwner?: boolean;
 }
 
-export type TutorStartInputMode = typeof TutorStartInputMode[keyof typeof TutorStartInputMode];
-
-
-export const TutorStartInputMode = {
-  try: 'try',
-  concept: 'concept',
-  steps: 'steps',
-} as const;
-
 export interface TutorStartInput {
   /** @maxLength 100 */
   problemId?: string;
@@ -280,20 +271,11 @@ export interface TutorStartInput {
   submissionId?: string;
   /** @maxLength 100 */
   restartOf?: string;
-  mode: TutorStartInputMode;
-}
-
-export type TutorModeInputMode = typeof TutorModeInputMode[keyof typeof TutorModeInputMode];
-
-
-export const TutorModeInputMode = {
-  try: 'try',
-  concept: 'concept',
-  steps: 'steps',
-} as const;
-
-export interface TutorModeInput {
-  mode: TutorModeInputMode;
+  /**
+     * Sent by pages from the earlier build; ignored.
+     * @maxLength 20
+     */
+  mode?: string;
 }
 
 export interface TutorDraftInput {
@@ -303,15 +285,47 @@ export interface TutorDraftInput {
   expectedRevision: number;
 }
 
-export type TutorTurnInputHelp = typeof TutorTurnInputHelp[keyof typeof TutorTurnInputHelp];
+export interface TutorProblemInput {
+  /** @maxLength 8000 */
+  text?: string;
+  /** @maxLength 600 */
+  clarification?: string;
+}
+
+export type TutorSelectionSource = typeof TutorSelectionSource[keyof typeof TutorSelectionSource];
 
 
-export const TutorTurnInputHelp = {
-  check: 'check',
-  concept: 'concept',
+export const TutorSelectionSource = {
+  problem: 'problem',
+  draft: 'draft',
+} as const;
+
+export interface TutorSelection {
+  source: TutorSelectionSource;
+  /**
+     * @minLength 1
+     * @maxLength 600
+     */
+  text: string;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  line: number | null;
+}
+
+export type TutorTurnInputAction = typeof TutorTurnInputAction[keyof typeof TutorTurnInputAction];
+
+
+export const TutorTurnInputAction = {
+  ask: 'ask',
+  explain: 'explain',
   hint: 'hint',
+  check: 'check',
+  run: 'run',
   step: 'step',
   all_steps: 'all_steps',
+  why: 'why',
 } as const;
 
 export interface TutorTurnInput {
@@ -324,97 +338,206 @@ export interface TutorTurnInput {
   revision: number;
   /** @maxLength 12000 */
   draft: string;
+  action: TutorTurnInputAction;
   /** @maxLength 2000 */
   message?: string;
-  help?: TutorTurnInputHelp;
-}
-
-export type TutorRevealInputAmount = typeof TutorRevealInputAmount[keyof typeof TutorRevealInputAmount];
-
-
-export const TutorRevealInputAmount = {
-  next: 'next',
-  all: 'all',
-  why: 'why',
-} as const;
-
-export interface TutorRevealInput {
-  /**
-     * @minLength 8
-     * @maxLength 64
-     */
-  turnId: string;
-  amount: TutorRevealInputAmount;
+  selection?: TutorSelection;
+  /** @maxLength 300 */
+  input?: string;
   /**
      * @minimum 1
      * @maximum 30
      */
-  index?: number;
+  stepIndex?: number;
+}
+
+export interface TutorTurnDraft {
+  turnId: string;
+  revision: number;
+  draft: string;
 }
 
 export interface TutorStep {
   index: number;
-  show: string;
+  action: string;
   /** @nullable */
   code: string | null;
   /** @nullable */
-  why?: string | null;
-  hasWhy?: boolean;
+  why: string | null;
+  hasWhy: boolean;
 }
 
-export type TutorReplyAction = typeof TutorReplyAction[keyof typeof TutorReplyAction];
+export type TutorCaseOutcome = typeof TutorCaseOutcome[keyof typeof TutorCaseOutcome];
 
 
-export const TutorReplyAction = {
-  check_move: 'check_move',
-  explain_concept: 'explain_concept',
-  reveal_step: 'reveal_step',
-  compare_cases: 'compare_cases',
-  test_method: 'test_method',
-  verdict: 'verdict',
-  clarify: 'clarify',
-  foothold: 'foothold',
+export const TutorCaseOutcome = {
+  match: 'match',
+  mismatch: 'mismatch',
+  error: 'error',
+  stopped: 'stopped',
+  hidden: 'hidden',
+} as const;
+
+export interface TutorCase {
+  id: string;
+  input: string;
+  /** @nullable */
+  expected: string | null;
+  /** @nullable */
+  returned: string | null;
+  /** @nullable */
+  printed: string | null;
+  /** @nullable */
+  error: string | null;
+  outcome: TutorCaseOutcome;
+}
+
+export type TutorTraceRowVars = {[key: string]: string};
+
+export interface TutorTraceRow {
+  line: number;
+  fn: string;
+  depth: number;
+  vars?: TutorTraceRowVars;
+  returns?: string;
+}
+
+export type TutorRunStatus = typeof TutorRunStatus[keyof typeof TutorRunStatus];
+
+
+export const TutorRunStatus = {
+  ok: 'ok',
+  error: 'error',
+  stopped: 'stopped',
+  timeout: 'timeout',
+  syntax: 'syntax',
   unavailable: 'unavailable',
 } as const;
 
-export type TutorReplyAssessment = typeof TutorReplyAssessment[keyof typeof TutorReplyAssessment];
+export interface TutorRun {
+  /** @nullable */
+  input: string | null;
+  status: TutorRunStatus;
+  /** @nullable */
+  returned: string | null;
+  printed: string;
+  printedCut: boolean;
+  /** @nullable */
+  error: string | null;
+  /** @nullable */
+  line: number | null;
+  trace: TutorTraceRow[];
+  traceCut: boolean;
+}
+
+export type TutorAssessmentOutput = typeof TutorAssessmentOutput[keyof typeof TutorAssessmentOutput];
 
 
-export const TutorReplyAssessment = {
-  supported: 'supported',
-  contradicted: 'contradicted',
-  uncertain: 'uncertain',
+export const TutorAssessmentOutput = {
+  passed: 'passed',
+  failed: 'failed',
+  not_run: 'not_run',
+} as const;
+
+export type TutorAssessmentConstraints = typeof TutorAssessmentConstraints[keyof typeof TutorAssessmentConstraints];
+
+
+export const TutorAssessmentConstraints = {
+  met: 'met',
+  not_met: 'not_met',
   not_assessed: 'not_assessed',
+} as const;
+
+export type TutorAssessmentConstraintsBasis = typeof TutorAssessmentConstraintsBasis[keyof typeof TutorAssessmentConstraintsBasis];
+
+
+export const TutorAssessmentConstraintsBasis = {
+  measured: 'measured',
+  reasoned: 'reasoned',
+  none: 'none',
+} as const;
+
+export type TutorAssessmentVerdict = typeof TutorAssessmentVerdict[keyof typeof TutorAssessmentVerdict];
+
+
+export const TutorAssessmentVerdict = {
+  solved: 'solved',
+  not_yet: 'not_yet',
+  none: 'none',
+} as const;
+
+export type TutorAssessmentBasis = typeof TutorAssessmentBasis[keyof typeof TutorAssessmentBasis];
+
+
+export const TutorAssessmentBasis = {
+  executed: 'executed',
+  reasoned: 'reasoned',
+} as const;
+
+export interface TutorAssessment {
+  output: TutorAssessmentOutput;
+  passed: number;
+  total: number;
+  constraints: TutorAssessmentConstraints;
+  constraintsBasis: TutorAssessmentConstraintsBasis;
+  verdict: TutorAssessmentVerdict;
+  basis: TutorAssessmentBasis;
+}
+
+export type TutorReplyKind = typeof TutorReplyKind[keyof typeof TutorReplyKind];
+
+
+export const TutorReplyKind = {
+  answer: 'answer',
+  explain: 'explain',
+  hint: 'hint',
+  question: 'question',
+  predict: 'predict',
+  assess: 'assess',
+  steps: 'steps',
+  run: 'run',
+  notice: 'notice',
+  legacy: 'legacy',
 } as const;
 
 export type TutorReplyBasis = typeof TutorReplyBasis[keyof typeof TutorReplyBasis];
 
 
 export const TutorReplyBasis = {
-  rule: 'rule',
-  reviewed: 'reviewed',
   model: 'model',
+  executed: 'executed',
+  prepared: 'prepared',
+  evidence: 'evidence',
   none: 'none',
 } as const;
 
 export interface TutorReply {
-  action: TutorReplyAction;
+  kind: TutorReplyKind;
   text: string;
   /** @nullable */
   scope: string | null;
-  assessment: TutorReplyAssessment;
+  /** @nullable */
+  quote: string | null;
+  cases: TutorCase[];
+  run: TutorRun | null;
+  steps: TutorStep[];
+  assessment: TutorAssessment | null;
   basis: TutorReplyBasis;
-  steps?: TutorStep[];
+  notice?: string;
 }
 
-export type TutorTurnKind = typeof TutorTurnKind[keyof typeof TutorTurnKind];
+export type TutorTurnAction = typeof TutorTurnAction[keyof typeof TutorTurnAction];
 
 
-export const TutorTurnKind = {
+export const TutorTurnAction = {
   ask: 'ask',
-  attempt: 'attempt',
-  reveal: 'reveal',
-  mode: 'mode',
+  explain: 'explain',
+  hint: 'hint',
+  check: 'check',
+  run: 'run',
+  step: 'step',
+  all_steps: 'all_steps',
+  why: 'why',
 } as const;
 
 export type TutorTurnStatus = typeof TutorTurnStatus[keyof typeof TutorTurnStatus];
@@ -423,22 +546,70 @@ export type TutorTurnStatus = typeof TutorTurnStatus[keyof typeof TutorTurnStatu
 export const TutorTurnStatus = {
   pending: 'pending',
   delivered: 'delivered',
-  unavailable: 'unavailable',
-  stale: 'stale',
+  retryable: 'retryable',
+  failed: 'failed',
+  superseded: 'superseded',
 } as const;
 
 export interface TutorTurn {
   id: string;
-  kind: TutorTurnKind;
+  kind: string;
+  action: TutorTurnAction;
   status: TutorTurnStatus;
   revision: number;
   message: string;
+  selection: TutorSelection | null;
   /** @nullable */
-  help: string | null;
+  input: string | null;
   reply: TutorReply | null;
   /** @nullable */
   notice: string | null;
+  /** @nullable */
+  retryAfter: string | null;
+  fromEarlierDraft: boolean;
+  hasSnapshot: boolean;
+  problemVersion: number;
   createdAt: string;
+}
+
+export type TutorPlanStatusStatus = typeof TutorPlanStatusStatus[keyof typeof TutorPlanStatusStatus];
+
+
+export const TutorPlanStatusStatus = {
+  preparing: 'preparing',
+  ready: 'ready',
+  limited: 'limited',
+  needs_clarification: 'needs_clarification',
+  failed: 'failed',
+} as const;
+
+export type TutorPlanStatusLanguage = typeof TutorPlanStatusLanguage[keyof typeof TutorPlanStatusLanguage];
+
+
+export const TutorPlanStatusLanguage = {
+  python: 'python',
+  text: 'text',
+} as const;
+
+export interface TutorPlanStatus {
+  status: TutorPlanStatusStatus;
+  note: string;
+  /** @nullable */
+  question: string | null;
+  retryable: boolean;
+  /** @nullable */
+  retryAfter: string | null;
+  language: TutorPlanStatusLanguage;
+  /** @nullable */
+  title: string | null;
+  canCheck: boolean;
+  checkedCases: number;
+  stepsAvailable: boolean;
+  nextContainsAnswer: boolean;
+  singleStep: boolean;
+  /** @nullable */
+  runTemplate: string | null;
+  limits: string[];
 }
 
 export type TutorSessionKind = typeof TutorSessionKind[keyof typeof TutorSessionKind];
@@ -449,15 +620,6 @@ export const TutorSessionKind = {
   followup: 'followup',
 } as const;
 
-export type TutorSessionMode = typeof TutorSessionMode[keyof typeof TutorSessionMode];
-
-
-export const TutorSessionMode = {
-  try: 'try',
-  concept: 'concept',
-  steps: 'steps',
-} as const;
-
 export type TutorSessionStage = typeof TutorSessionStage[keyof typeof TutorSessionStage];
 
 
@@ -466,49 +628,19 @@ export const TutorSessionStage = {
   solved: 'solved',
 } as const;
 
-export type TutorSessionProblemSubject = typeof TutorSessionProblemSubject[keyof typeof TutorSessionProblemSubject];
-
-
-export const TutorSessionProblemSubject = {
-  maths: 'maths',
-  programming: 'programming',
-} as const;
-
 export type TutorSessionProblem = {
-  label: string;
-  subject: TutorSessionProblemSubject;
+  title: string;
   text: string;
-};
-
-export type TutorSessionReferenceStatus = typeof TutorSessionReferenceStatus[keyof typeof TutorSessionReferenceStatus];
-
-
-export const TutorSessionReferenceStatus = {
-  ready: 'ready',
-  pending: 'pending',
-  unavailable: 'unavailable',
-  needs_clarification: 'needs_clarification',
-} as const;
-
-export type TutorSessionReference = {
-  status: TutorSessionReferenceStatus;
-  note: string;
-  reviewed: boolean;
+  version: number;
 };
 
 export type TutorSessionSteps = {
-  available: boolean;
-  /** @nullable */
-  total: number | null;
+  shown: TutorStep[];
   full: boolean;
-  nextIsLast: boolean;
-  nextContainsAnswer: boolean;
-  revealed: TutorStep[];
 };
 
-export type TutorSessionPriorExposure = {
-  solutionSeen: boolean;
-  earlierAttempts: number;
+export type TutorSessionPreferences = {
+  noCode: boolean;
 };
 
 export type TutorSessionFollowUpStatus = typeof TutorSessionFollowUpStatus[keyof typeof TutorSessionFollowUpStatus];
@@ -528,10 +660,20 @@ export type TutorSessionFollowUp = {
   note: string;
 };
 
+export type TutorSessionPriorExposure = {
+  solutionSeen: boolean;
+  earlierAttempts: number;
+};
+
+export type TutorSessionRuntime = {
+  ai: boolean;
+  /** @nullable */
+  model: string | null;
+};
+
 export interface TutorSession {
   id: string;
   kind: TutorSessionKind;
-  mode: TutorSessionMode;
   stage: TutorSessionStage;
   attempt: number;
   /** @nullable */
@@ -539,16 +681,25 @@ export interface TutorSession {
   problem: TutorSessionProblem;
   draft: string;
   revision: number;
-  reference: TutorSessionReference;
+  plan: TutorPlanStatus;
   steps: TutorSessionSteps;
   turns: TutorTurn[];
-  priorExposure: TutorSessionPriorExposure;
+  preferences: TutorSessionPreferences;
   followUp: TutorSessionFollowUp;
+  firstAttemptRecorded: boolean;
+  priorExposure: TutorSessionPriorExposure;
+  legacy: boolean;
   /** @nullable */
   solutionProblemId: string | null;
-  firstAttemptRecorded: boolean;
-  practiceAfterFeedback: boolean;
-  aiAvailable: boolean;
+  runtime: TutorSessionRuntime;
+}
+
+export interface RecordDisputeInput {
+  /**
+     * @minLength 3
+     * @maxLength 500
+     */
+  note: string;
 }
 
 export type LearningRecordEntryKind = typeof LearningRecordEntryKind[keyof typeof LearningRecordEntryKind];
@@ -567,22 +718,39 @@ export const LearningRecordEntryStatus = {
   completed: 'completed',
 } as const;
 
+export type LearningRecordEntryFirstAttempt = {
+  at: string;
+  unaided: boolean;
+  result: string;
+  turnId: string;
+} | null;
+
 export interface LearningRecordEntry {
   sessionId: string;
   kind: LearningRecordEntryKind;
   task: string;
   attempt: number;
   startedAt: string;
+  updatedAt: string;
   status: LearningRecordEntryStatus;
   help: string[];
+  firstAttempt: LearningRecordEntryFirstAttempt;
   /** @nullable */
   observation: string | null;
   notes: string[];
   withheld: boolean;
+  disputed: boolean;
+  attempts: number;
 }
+
+export type LearningRecordPatternsItem = {
+  statement: string;
+  sessionIds: string[];
+};
 
 export interface LearningRecord {
   note: string;
   entries: LearningRecordEntry[];
+  patterns: LearningRecordPatternsItem[];
 }
 

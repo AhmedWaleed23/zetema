@@ -218,7 +218,7 @@ paths:
             schema: { $ref: "#/components/schemas/TutorStartInput" }
       responses:
         "200":
-          description: Started or resumed private practice session without solution content
+          description: Started or resumed private workspace; preparation starts by itself and no solution content is returned
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TutorSession" }
@@ -229,23 +229,7 @@ paths:
       operationId: getTutorSession
       responses:
         "200":
-          description: Own practice session with only the help already delivered
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TutorSession" }
-  /tutor/sessions/{id}/mode:
-    parameters:
-      - { name: id, in: path, required: true, schema: { type: string } }
-    put:
-      operationId: setTutorMode
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/TutorModeInput" }
-      responses:
-        "200":
-          description: Mode changed; work and delivered help are kept
+          description: Own workspace with only the help already delivered
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TutorSession" }
@@ -269,10 +253,26 @@ paths:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
     post:
-      operationId: prepareTutorReference
+      operationId: retryTutorPreparation
       responses:
         "200":
-          description: Private reference prepared, or an explicit unavailable state
+          description: Preparation restarted after a failure or interruption; a ready or running plan is left alone
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TutorSession" }
+  /tutor/sessions/{id}/problem:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: updateTutorProblem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TutorProblemInput" }
+      responses:
+        "200":
+          description: New problem version from a correction or an answer to the open question
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TutorSession" }
@@ -288,26 +288,22 @@ paths:
             schema: { $ref: "#/components/schemas/TutorTurnInput" }
       responses:
         "200":
-          description: Attempt saved and one scoped reply delivered or marked unavailable
+          description: Attempt saved and one action delivered, or marked retryable
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TutorSession" }
-  /tutor/sessions/{id}/reveal:
+  /tutor/sessions/{id}/turns/{turnId}/draft:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
-    post:
-      operationId: revealTutorStep
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/TutorRevealInput" }
+      - { name: turnId, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getTutorTurnDraft
       responses:
         "200":
-          description: Exactly the requested reveal, recorded
+          description: The learner's own draft as it was when that turn was sent
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/TutorSession" }
+              schema: { $ref: "#/components/schemas/TutorTurnDraft" }
   /tutor/sessions/{id}/follow-up:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -315,7 +311,7 @@ paths:
       operationId: startTutorFollowUp
       responses:
         "200":
-          description: Follow-up session, or the original session when no checked follow-up exists
+          description: A checked new problem, or the same session with an explicit unavailable note
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TutorSession" }
@@ -324,7 +320,23 @@ paths:
       operationId: getLearningRecord
       responses:
         "200":
-          description: Own private learning record
+          description: Own private practice record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LearningRecord" }
+  /tutor/record/{id}/dispute:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: disputeLearningRecord
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordDisputeInput" }
+      responses:
+        "200":
+          description: Disagreement recorded beside the entry, with a recheck of the saved work
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LearningRecord" }
@@ -560,18 +572,11 @@ components:
     TutorStartInput:
       type: object
       additionalProperties: false
-      required: [mode]
       properties:
         problemId: { type: string, maxLength: 100 }
         submissionId: { type: string, maxLength: 100 }
         restartOf: { type: string, maxLength: 100 }
-        mode: { type: string, enum: [try, concept, steps] }
-    TutorModeInput:
-      type: object
-      additionalProperties: false
-      required: [mode]
-      properties:
-        mode: { type: string, enum: [try, concept, steps] }
+        mode: { type: string, maxLength: 20, description: "Sent by pages from the earlier build; ignored." }
     TutorDraftInput:
       type: object
       additionalProperties: false
@@ -579,102 +584,187 @@ components:
       properties:
         draft: { type: string, maxLength: 12000 }
         expectedRevision: { type: integer, minimum: 0 }
+    TutorProblemInput:
+      type: object
+      additionalProperties: false
+      properties:
+        text: { type: string, maxLength: 8000 }
+        clarification: { type: string, maxLength: 600 }
+    TutorSelection:
+      type: object
+      additionalProperties: false
+      required: [source, text, line]
+      properties:
+        source: { type: string, enum: [problem, draft] }
+        text: { type: string, minLength: 1, maxLength: 600 }
+        line: { type: [integer, "null"], minimum: 1 }
     TutorTurnInput:
       type: object
       additionalProperties: false
-      required: [turnId, revision, draft]
+      required: [turnId, revision, draft, action]
       properties:
         turnId: { type: string, minLength: 8, maxLength: 64 }
         revision: { type: integer, minimum: 0 }
         draft: { type: string, maxLength: 12000 }
+        action: { type: string, enum: [ask, explain, hint, check, run, step, all_steps, why] }
         message: { type: string, maxLength: 2000 }
-        help: { type: string, enum: [check, concept, hint, step, all_steps] }
-    TutorRevealInput:
+        selection: { $ref: "#/components/schemas/TutorSelection" }
+        input: { type: string, maxLength: 300 }
+        stepIndex: { type: integer, minimum: 1, maximum: 30 }
+    TutorTurnDraft:
       type: object
-      additionalProperties: false
-      required: [turnId, amount]
+      required: [turnId, revision, draft]
       properties:
-        turnId: { type: string, minLength: 8, maxLength: 64 }
-        amount: { type: string, enum: [next, all, why] }
-        index: { type: integer, minimum: 1, maximum: 30 }
+        turnId: { type: string }
+        revision: { type: integer }
+        draft: { type: string }
     TutorStep:
       type: object
-      required: [index, show, code]
+      required: [index, action, code, why, hasWhy]
       properties:
         index: { type: integer }
-        show: { type: string }
+        action: { type: string }
         code: { type: [string, "null"] }
         why: { type: [string, "null"] }
         hasWhy: { type: boolean }
-    TutorReply:
+    TutorCase:
       type: object
-      required: [action, text, scope, assessment, basis]
-      properties:
-        action: { type: string, enum: [check_move, explain_concept, reveal_step, compare_cases, test_method, verdict, clarify, foothold, unavailable] }
-        text: { type: string }
-        scope: { type: [string, "null"] }
-        assessment: { type: string, enum: [supported, contradicted, uncertain, not_assessed] }
-        basis: { type: string, enum: [rule, reviewed, model, none] }
-        steps: { type: array, items: { $ref: "#/components/schemas/TutorStep" } }
-    TutorTurn:
-      type: object
-      required: [id, kind, status, revision, message, help, reply, notice, createdAt]
+      required: [id, input, expected, returned, printed, error, outcome]
       properties:
         id: { type: string }
-        kind: { type: string, enum: [ask, attempt, reveal, mode] }
-        status: { type: string, enum: [pending, delivered, unavailable, stale] }
+        input: { type: string }
+        expected: { type: [string, "null"] }
+        returned: { type: [string, "null"] }
+        printed: { type: [string, "null"] }
+        error: { type: [string, "null"] }
+        outcome: { type: string, enum: [match, mismatch, error, stopped, hidden] }
+    TutorTraceRow:
+      type: object
+      required: [line, fn, depth]
+      properties:
+        line: { type: integer }
+        fn: { type: string }
+        depth: { type: integer }
+        vars: { type: object, additionalProperties: { type: string } }
+        returns: { type: string }
+    TutorRun:
+      type: object
+      required: [input, status, returned, printed, printedCut, error, line, trace, traceCut]
+      properties:
+        input: { type: [string, "null"] }
+        status: { type: string, enum: [ok, error, stopped, timeout, syntax, unavailable] }
+        returned: { type: [string, "null"] }
+        printed: { type: string }
+        printedCut: { type: boolean }
+        error: { type: [string, "null"] }
+        line: { type: [integer, "null"] }
+        trace: { type: array, items: { $ref: "#/components/schemas/TutorTraceRow" } }
+        traceCut: { type: boolean }
+    TutorAssessment:
+      type: object
+      required: [output, passed, total, constraints, constraintsBasis, verdict, basis]
+      properties:
+        output: { type: string, enum: [passed, failed, not_run] }
+        passed: { type: integer }
+        total: { type: integer }
+        constraints: { type: string, enum: [met, not_met, not_assessed] }
+        constraintsBasis: { type: string, enum: [measured, reasoned, none] }
+        verdict: { type: string, enum: [solved, not_yet, none] }
+        basis: { type: string, enum: [executed, reasoned] }
+    TutorReply:
+      type: object
+      required: [kind, text, scope, quote, cases, run, steps, assessment, basis]
+      properties:
+        kind: { type: string, enum: [answer, explain, hint, question, predict, assess, steps, run, notice, legacy] }
+        text: { type: string }
+        scope: { type: [string, "null"] }
+        quote: { type: [string, "null"] }
+        cases: { type: array, items: { $ref: "#/components/schemas/TutorCase" } }
+        run:
+          anyOf:
+            - { $ref: "#/components/schemas/TutorRun" }
+            - { type: "null" }
+        steps: { type: array, items: { $ref: "#/components/schemas/TutorStep" } }
+        assessment:
+          anyOf:
+            - { $ref: "#/components/schemas/TutorAssessment" }
+            - { type: "null" }
+        basis: { type: string, enum: [model, executed, prepared, evidence, none] }
+        notice: { type: string }
+    TutorTurn:
+      type: object
+      required: [id, kind, action, status, revision, message, selection, input, reply, notice, retryAfter, fromEarlierDraft, hasSnapshot, problemVersion, createdAt]
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        action: { type: string, enum: [ask, explain, hint, check, run, step, all_steps, why] }
+        status: { type: string, enum: [pending, delivered, retryable, failed, superseded] }
         revision: { type: integer }
         message: { type: string }
-        help: { type: [string, "null"] }
+        selection:
+          anyOf:
+            - { $ref: "#/components/schemas/TutorSelection" }
+            - { type: "null" }
+        input: { type: [string, "null"] }
         reply:
           anyOf:
             - { $ref: "#/components/schemas/TutorReply" }
             - { type: "null" }
         notice: { type: [string, "null"] }
+        retryAfter: { type: [string, "null"] }
+        fromEarlierDraft: { type: boolean }
+        hasSnapshot: { type: boolean }
+        problemVersion: { type: integer }
         createdAt: { type: string }
+    TutorPlanStatus:
+      type: object
+      required: [status, note, question, retryable, retryAfter, language, title, canCheck, checkedCases, stepsAvailable, nextContainsAnswer, singleStep, runTemplate, limits]
+      properties:
+        status: { type: string, enum: [preparing, ready, limited, needs_clarification, failed] }
+        note: { type: string }
+        question: { type: [string, "null"] }
+        retryable: { type: boolean }
+        retryAfter: { type: [string, "null"] }
+        language: { type: string, enum: [python, text] }
+        title: { type: [string, "null"] }
+        canCheck: { type: boolean }
+        checkedCases: { type: integer }
+        stepsAvailable: { type: boolean }
+        nextContainsAnswer: { type: boolean }
+        singleStep: { type: boolean }
+        runTemplate: { type: [string, "null"] }
+        limits: { type: array, items: { type: string } }
     TutorSession:
       type: object
-      required: [id, kind, mode, stage, attempt, parentSessionId, problem, draft, revision, reference, steps, turns, priorExposure, followUp, solutionProblemId, firstAttemptRecorded, practiceAfterFeedback, aiAvailable]
+      required: [id, kind, stage, attempt, parentSessionId, problem, draft, revision, plan, steps, turns, preferences, followUp, firstAttemptRecorded, priorExposure, legacy, solutionProblemId, runtime]
       properties:
         id: { type: string }
         kind: { type: string, enum: [original, followup] }
-        mode: { type: string, enum: [try, concept, steps] }
         stage: { type: string, enum: [working, solved] }
         attempt: { type: integer }
         parentSessionId: { type: [string, "null"] }
         problem:
           type: object
-          required: [label, subject, text]
+          required: [title, text, version]
           properties:
-            label: { type: string }
-            subject: { type: string, enum: [maths, programming] }
+            title: { type: string }
             text: { type: string }
+            version: { type: integer }
         draft: { type: string }
         revision: { type: integer }
-        reference:
-          type: object
-          required: [status, note, reviewed]
-          properties:
-            status: { type: string, enum: [ready, pending, unavailable, needs_clarification] }
-            note: { type: string }
-            reviewed: { type: boolean }
+        plan: { $ref: "#/components/schemas/TutorPlanStatus" }
         steps:
           type: object
-          required: [available, total, full, nextIsLast, nextContainsAnswer, revealed]
+          required: [shown, full]
           properties:
-            available: { type: boolean }
-            total: { type: [integer, "null"] }
+            shown: { type: array, items: { $ref: "#/components/schemas/TutorStep" } }
             full: { type: boolean }
-            nextIsLast: { type: boolean }
-            nextContainsAnswer: { type: boolean }
-            revealed: { type: array, items: { $ref: "#/components/schemas/TutorStep" } }
         turns: { type: array, items: { $ref: "#/components/schemas/TutorTurn" } }
-        priorExposure:
+        preferences:
           type: object
-          required: [solutionSeen, earlierAttempts]
+          required: [noCode]
           properties:
-            solutionSeen: { type: boolean }
-            earlierAttempts: { type: integer }
+            noCode: { type: boolean }
         followUp:
           type: object
           required: [status, sessionId, note]
@@ -682,27 +772,65 @@ components:
             status: { type: string, enum: [none, available, started, unavailable] }
             sessionId: { type: [string, "null"] }
             note: { type: string }
-        solutionProblemId: { type: [string, "null"] }
         firstAttemptRecorded: { type: boolean }
-        practiceAfterFeedback: { type: boolean }
-        aiAvailable: { type: boolean }
+        priorExposure:
+          type: object
+          required: [solutionSeen, earlierAttempts]
+          properties:
+            solutionSeen: { type: boolean }
+            earlierAttempts: { type: integer }
+        legacy: { type: boolean }
+        solutionProblemId: { type: [string, "null"] }
+        runtime:
+          type: object
+          required: [ai, model]
+          properties:
+            ai: { type: boolean }
+            model: { type: [string, "null"] }
+    RecordDisputeInput:
+      type: object
+      additionalProperties: false
+      required: [note]
+      properties:
+        note: { type: string, minLength: 3, maxLength: 500 }
     LearningRecordEntry:
       type: object
-      required: [sessionId, kind, task, attempt, startedAt, status, help, observation, notes, withheld]
+      required: [sessionId, kind, task, attempt, startedAt, updatedAt, status, help, firstAttempt, observation, notes, withheld, disputed, attempts]
       properties:
         sessionId: { type: string }
         kind: { type: string, enum: [original, followup] }
         task: { type: string }
         attempt: { type: integer }
         startedAt: { type: string }
+        updatedAt: { type: string }
         status: { type: string, enum: [in_progress, completed] }
         help: { type: array, items: { type: string } }
+        firstAttempt:
+          anyOf:
+            - type: object
+              required: [at, unaided, result, turnId]
+              properties:
+                at: { type: string }
+                unaided: { type: boolean }
+                result: { type: string }
+                turnId: { type: string }
+            - { type: "null" }
         observation: { type: [string, "null"] }
         notes: { type: array, items: { type: string } }
         withheld: { type: boolean }
+        disputed: { type: boolean }
+        attempts: { type: integer }
     LearningRecord:
       type: object
-      required: [entries, note]
+      required: [entries, patterns, note]
       properties:
         note: { type: string }
         entries: { type: array, items: { $ref: "#/components/schemas/LearningRecordEntry" } }
+        patterns:
+          type: array
+          items:
+            type: object
+            required: [statement, sessionIds]
+            properties:
+              statement: { type: string }
+              sessionIds: { type: array, items: { type: string } }

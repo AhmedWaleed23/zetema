@@ -549,85 +549,150 @@ export const startTutorSessionBodySubmissionIdMax = 100;
 
 export const startTutorSessionBodyRestartOfMax = 100;
 
+export const startTutorSessionBodyModeMax = 20;
+
 
 
 export const StartTutorSessionBody = zod.object({
   "problemId": zod.string().max(startTutorSessionBodyProblemIdMax).optional(),
   "submissionId": zod.string().max(startTutorSessionBodySubmissionIdMax).optional(),
   "restartOf": zod.string().max(startTutorSessionBodyRestartOfMax).optional(),
-  "mode": zod.enum(['try', 'concept', 'steps'])
+  "mode": zod.string().max(startTutorSessionBodyModeMax).optional().describe('Sent by pages from the earlier build; ignored.')
 })
+
+export const startTutorSessionResponseTurnsItemSelectionOneTextMax = 600;
+
+
+
 
 export const StartTutorSessionResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['original', 'followup']),
-  "mode": zod.enum(['try', 'concept', 'steps']),
   "stage": zod.enum(['working', 'solved']),
   "attempt": zod.number().int(),
   "parentSessionId": zod.string().nullable(),
   "problem": zod.object({
-  "label": zod.string(),
-  "subject": zod.enum(['maths', 'programming']),
-  "text": zod.string()
+  "title": zod.string(),
+  "text": zod.string(),
+  "version": zod.number().int()
 }),
   "draft": zod.string(),
   "revision": zod.number().int(),
-  "reference": zod.object({
-  "status": zod.enum(['ready', 'pending', 'unavailable', 'needs_clarification']),
+  "plan": zod.object({
+  "status": zod.enum(['preparing', 'ready', 'limited', 'needs_clarification', 'failed']),
   "note": zod.string(),
-  "reviewed": zod.boolean()
+  "question": zod.string().nullable(),
+  "retryable": zod.boolean(),
+  "retryAfter": zod.string().nullable(),
+  "language": zod.enum(['python', 'text']),
+  "title": zod.string().nullable(),
+  "canCheck": zod.boolean(),
+  "checkedCases": zod.number().int(),
+  "stepsAvailable": zod.boolean(),
+  "nextContainsAnswer": zod.boolean(),
+  "singleStep": zod.boolean(),
+  "runTemplate": zod.string().nullable(),
+  "limits": zod.array(zod.string())
 }),
   "steps": zod.object({
-  "available": zod.boolean(),
-  "total": zod.number().int().nullable(),
-  "full": zod.boolean(),
-  "nextIsLast": zod.boolean(),
-  "nextContainsAnswer": zod.boolean(),
-  "revealed": zod.array(zod.object({
+  "shown": zod.array(zod.object({
   "index": zod.number().int(),
-  "show": zod.string(),
+  "action": zod.string(),
   "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-}))
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "full": zod.boolean()
 }),
   "turns": zod.array(zod.object({
   "id": zod.string(),
-  "kind": zod.enum(['ask', 'attempt', 'reveal', 'mode']),
-  "status": zod.enum(['pending', 'delivered', 'unavailable', 'stale']),
+  "kind": zod.string(),
+  "action": zod.enum(['ask', 'explain', 'hint', 'check', 'run', 'step', 'all_steps', 'why']),
+  "status": zod.enum(['pending', 'delivered', 'retryable', 'failed', 'superseded']),
   "revision": zod.number().int(),
   "message": zod.string(),
-  "help": zod.string().nullable(),
+  "selection": zod.union([zod.object({
+  "source": zod.enum(['problem', 'draft']),
+  "text": zod.string().min(1).max(startTutorSessionResponseTurnsItemSelectionOneTextMax),
+  "line": zod.number().int().min(1).nullable()
+}),zod.null()]),
+  "input": zod.string().nullable(),
   "reply": zod.union([zod.object({
-  "action": zod.enum(['check_move', 'explain_concept', 'reveal_step', 'compare_cases', 'test_method', 'verdict', 'clarify', 'foothold', 'unavailable']),
+  "kind": zod.enum(['answer', 'explain', 'hint', 'question', 'predict', 'assess', 'steps', 'run', 'notice', 'legacy']),
   "text": zod.string(),
   "scope": zod.string().nullable(),
-  "assessment": zod.enum(['supported', 'contradicted', 'uncertain', 'not_assessed']),
-  "basis": zod.enum(['rule', 'reviewed', 'model', 'none']),
+  "quote": zod.string().nullable(),
+  "cases": zod.array(zod.object({
+  "id": zod.string(),
+  "input": zod.string(),
+  "expected": zod.string().nullable(),
+  "returned": zod.string().nullable(),
+  "printed": zod.string().nullable(),
+  "error": zod.string().nullable(),
+  "outcome": zod.enum(['match', 'mismatch', 'error', 'stopped', 'hidden'])
+})),
+  "run": zod.union([zod.object({
+  "input": zod.string().nullable(),
+  "status": zod.enum(['ok', 'error', 'stopped', 'timeout', 'syntax', 'unavailable']),
+  "returned": zod.string().nullable(),
+  "printed": zod.string(),
+  "printedCut": zod.boolean(),
+  "error": zod.string().nullable(),
+  "line": zod.number().int().nullable(),
+  "trace": zod.array(zod.object({
+  "line": zod.number().int(),
+  "fn": zod.string(),
+  "depth": zod.number().int(),
+  "vars": zod.record(zod.string(), zod.string()).optional(),
+  "returns": zod.string().optional()
+})),
+  "traceCut": zod.boolean()
+}),zod.null()]),
   "steps": zod.array(zod.object({
   "index": zod.number().int(),
-  "show": zod.string(),
+  "action": zod.string(),
   "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-})).optional()
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "assessment": zod.union([zod.object({
+  "output": zod.enum(['passed', 'failed', 'not_run']),
+  "passed": zod.number().int(),
+  "total": zod.number().int(),
+  "constraints": zod.enum(['met', 'not_met', 'not_assessed']),
+  "constraintsBasis": zod.enum(['measured', 'reasoned', 'none']),
+  "verdict": zod.enum(['solved', 'not_yet', 'none']),
+  "basis": zod.enum(['executed', 'reasoned'])
+}),zod.null()]),
+  "basis": zod.enum(['model', 'executed', 'prepared', 'evidence', 'none']),
+  "notice": zod.string().optional()
 }),zod.null()]),
   "notice": zod.string().nullable(),
+  "retryAfter": zod.string().nullable(),
+  "fromEarlierDraft": zod.boolean(),
+  "hasSnapshot": zod.boolean(),
+  "problemVersion": zod.number().int(),
   "createdAt": zod.string()
 })),
-  "priorExposure": zod.object({
-  "solutionSeen": zod.boolean(),
-  "earlierAttempts": zod.number().int()
+  "preferences": zod.object({
+  "noCode": zod.boolean()
 }),
   "followUp": zod.object({
   "status": zod.enum(['none', 'available', 'started', 'unavailable']),
   "sessionId": zod.string().nullable(),
   "note": zod.string()
 }),
-  "solutionProblemId": zod.string().nullable(),
   "firstAttemptRecorded": zod.boolean(),
-  "practiceAfterFeedback": zod.boolean(),
-  "aiAvailable": zod.boolean()
+  "priorExposure": zod.object({
+  "solutionSeen": zod.boolean(),
+  "earlierAttempts": zod.number().int()
+}),
+  "legacy": zod.boolean(),
+  "solutionProblemId": zod.string().nullable(),
+  "runtime": zod.object({
+  "ai": zod.boolean(),
+  "model": zod.string().nullable()
+})
 })
 
 
@@ -635,157 +700,139 @@ export const GetTutorSessionParams = zod.object({
   "id": zod.coerce.string()
 })
 
+export const getTutorSessionResponseTurnsItemSelectionOneTextMax = 600;
+
+
+
+
 export const GetTutorSessionResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['original', 'followup']),
-  "mode": zod.enum(['try', 'concept', 'steps']),
   "stage": zod.enum(['working', 'solved']),
   "attempt": zod.number().int(),
   "parentSessionId": zod.string().nullable(),
   "problem": zod.object({
-  "label": zod.string(),
-  "subject": zod.enum(['maths', 'programming']),
-  "text": zod.string()
+  "title": zod.string(),
+  "text": zod.string(),
+  "version": zod.number().int()
 }),
   "draft": zod.string(),
   "revision": zod.number().int(),
-  "reference": zod.object({
-  "status": zod.enum(['ready', 'pending', 'unavailable', 'needs_clarification']),
+  "plan": zod.object({
+  "status": zod.enum(['preparing', 'ready', 'limited', 'needs_clarification', 'failed']),
   "note": zod.string(),
-  "reviewed": zod.boolean()
+  "question": zod.string().nullable(),
+  "retryable": zod.boolean(),
+  "retryAfter": zod.string().nullable(),
+  "language": zod.enum(['python', 'text']),
+  "title": zod.string().nullable(),
+  "canCheck": zod.boolean(),
+  "checkedCases": zod.number().int(),
+  "stepsAvailable": zod.boolean(),
+  "nextContainsAnswer": zod.boolean(),
+  "singleStep": zod.boolean(),
+  "runTemplate": zod.string().nullable(),
+  "limits": zod.array(zod.string())
 }),
   "steps": zod.object({
-  "available": zod.boolean(),
-  "total": zod.number().int().nullable(),
-  "full": zod.boolean(),
-  "nextIsLast": zod.boolean(),
-  "nextContainsAnswer": zod.boolean(),
-  "revealed": zod.array(zod.object({
+  "shown": zod.array(zod.object({
   "index": zod.number().int(),
-  "show": zod.string(),
+  "action": zod.string(),
   "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-}))
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "full": zod.boolean()
 }),
   "turns": zod.array(zod.object({
   "id": zod.string(),
-  "kind": zod.enum(['ask', 'attempt', 'reveal', 'mode']),
-  "status": zod.enum(['pending', 'delivered', 'unavailable', 'stale']),
+  "kind": zod.string(),
+  "action": zod.enum(['ask', 'explain', 'hint', 'check', 'run', 'step', 'all_steps', 'why']),
+  "status": zod.enum(['pending', 'delivered', 'retryable', 'failed', 'superseded']),
   "revision": zod.number().int(),
   "message": zod.string(),
-  "help": zod.string().nullable(),
+  "selection": zod.union([zod.object({
+  "source": zod.enum(['problem', 'draft']),
+  "text": zod.string().min(1).max(getTutorSessionResponseTurnsItemSelectionOneTextMax),
+  "line": zod.number().int().min(1).nullable()
+}),zod.null()]),
+  "input": zod.string().nullable(),
   "reply": zod.union([zod.object({
-  "action": zod.enum(['check_move', 'explain_concept', 'reveal_step', 'compare_cases', 'test_method', 'verdict', 'clarify', 'foothold', 'unavailable']),
+  "kind": zod.enum(['answer', 'explain', 'hint', 'question', 'predict', 'assess', 'steps', 'run', 'notice', 'legacy']),
   "text": zod.string(),
   "scope": zod.string().nullable(),
-  "assessment": zod.enum(['supported', 'contradicted', 'uncertain', 'not_assessed']),
-  "basis": zod.enum(['rule', 'reviewed', 'model', 'none']),
+  "quote": zod.string().nullable(),
+  "cases": zod.array(zod.object({
+  "id": zod.string(),
+  "input": zod.string(),
+  "expected": zod.string().nullable(),
+  "returned": zod.string().nullable(),
+  "printed": zod.string().nullable(),
+  "error": zod.string().nullable(),
+  "outcome": zod.enum(['match', 'mismatch', 'error', 'stopped', 'hidden'])
+})),
+  "run": zod.union([zod.object({
+  "input": zod.string().nullable(),
+  "status": zod.enum(['ok', 'error', 'stopped', 'timeout', 'syntax', 'unavailable']),
+  "returned": zod.string().nullable(),
+  "printed": zod.string(),
+  "printedCut": zod.boolean(),
+  "error": zod.string().nullable(),
+  "line": zod.number().int().nullable(),
+  "trace": zod.array(zod.object({
+  "line": zod.number().int(),
+  "fn": zod.string(),
+  "depth": zod.number().int(),
+  "vars": zod.record(zod.string(), zod.string()).optional(),
+  "returns": zod.string().optional()
+})),
+  "traceCut": zod.boolean()
+}),zod.null()]),
   "steps": zod.array(zod.object({
   "index": zod.number().int(),
-  "show": zod.string(),
+  "action": zod.string(),
   "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-})).optional()
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "assessment": zod.union([zod.object({
+  "output": zod.enum(['passed', 'failed', 'not_run']),
+  "passed": zod.number().int(),
+  "total": zod.number().int(),
+  "constraints": zod.enum(['met', 'not_met', 'not_assessed']),
+  "constraintsBasis": zod.enum(['measured', 'reasoned', 'none']),
+  "verdict": zod.enum(['solved', 'not_yet', 'none']),
+  "basis": zod.enum(['executed', 'reasoned'])
+}),zod.null()]),
+  "basis": zod.enum(['model', 'executed', 'prepared', 'evidence', 'none']),
+  "notice": zod.string().optional()
 }),zod.null()]),
   "notice": zod.string().nullable(),
+  "retryAfter": zod.string().nullable(),
+  "fromEarlierDraft": zod.boolean(),
+  "hasSnapshot": zod.boolean(),
+  "problemVersion": zod.number().int(),
   "createdAt": zod.string()
 })),
-  "priorExposure": zod.object({
-  "solutionSeen": zod.boolean(),
-  "earlierAttempts": zod.number().int()
+  "preferences": zod.object({
+  "noCode": zod.boolean()
 }),
   "followUp": zod.object({
   "status": zod.enum(['none', 'available', 'started', 'unavailable']),
   "sessionId": zod.string().nullable(),
   "note": zod.string()
 }),
-  "solutionProblemId": zod.string().nullable(),
   "firstAttemptRecorded": zod.boolean(),
-  "practiceAfterFeedback": zod.boolean(),
-  "aiAvailable": zod.boolean()
-})
-
-
-export const SetTutorModeParams = zod.object({
-  "id": zod.coerce.string()
-})
-
-export const SetTutorModeBody = zod.object({
-  "mode": zod.enum(['try', 'concept', 'steps'])
-})
-
-export const SetTutorModeResponse = zod.object({
-  "id": zod.string(),
-  "kind": zod.enum(['original', 'followup']),
-  "mode": zod.enum(['try', 'concept', 'steps']),
-  "stage": zod.enum(['working', 'solved']),
-  "attempt": zod.number().int(),
-  "parentSessionId": zod.string().nullable(),
-  "problem": zod.object({
-  "label": zod.string(),
-  "subject": zod.enum(['maths', 'programming']),
-  "text": zod.string()
-}),
-  "draft": zod.string(),
-  "revision": zod.number().int(),
-  "reference": zod.object({
-  "status": zod.enum(['ready', 'pending', 'unavailable', 'needs_clarification']),
-  "note": zod.string(),
-  "reviewed": zod.boolean()
-}),
-  "steps": zod.object({
-  "available": zod.boolean(),
-  "total": zod.number().int().nullable(),
-  "full": zod.boolean(),
-  "nextIsLast": zod.boolean(),
-  "nextContainsAnswer": zod.boolean(),
-  "revealed": zod.array(zod.object({
-  "index": zod.number().int(),
-  "show": zod.string(),
-  "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-}))
-}),
-  "turns": zod.array(zod.object({
-  "id": zod.string(),
-  "kind": zod.enum(['ask', 'attempt', 'reveal', 'mode']),
-  "status": zod.enum(['pending', 'delivered', 'unavailable', 'stale']),
-  "revision": zod.number().int(),
-  "message": zod.string(),
-  "help": zod.string().nullable(),
-  "reply": zod.union([zod.object({
-  "action": zod.enum(['check_move', 'explain_concept', 'reveal_step', 'compare_cases', 'test_method', 'verdict', 'clarify', 'foothold', 'unavailable']),
-  "text": zod.string(),
-  "scope": zod.string().nullable(),
-  "assessment": zod.enum(['supported', 'contradicted', 'uncertain', 'not_assessed']),
-  "basis": zod.enum(['rule', 'reviewed', 'model', 'none']),
-  "steps": zod.array(zod.object({
-  "index": zod.number().int(),
-  "show": zod.string(),
-  "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-})).optional()
-}),zod.null()]),
-  "notice": zod.string().nullable(),
-  "createdAt": zod.string()
-})),
   "priorExposure": zod.object({
   "solutionSeen": zod.boolean(),
   "earlierAttempts": zod.number().int()
 }),
-  "followUp": zod.object({
-  "status": zod.enum(['none', 'available', 'started', 'unavailable']),
-  "sessionId": zod.string().nullable(),
-  "note": zod.string()
-}),
+  "legacy": zod.boolean(),
   "solutionProblemId": zod.string().nullable(),
-  "firstAttemptRecorded": zod.boolean(),
-  "practiceAfterFeedback": zod.boolean(),
-  "aiAvailable": zod.boolean()
+  "runtime": zod.object({
+  "ai": zod.boolean(),
+  "model": zod.string().nullable()
+})
 })
 
 
@@ -804,153 +851,430 @@ export const SaveTutorDraftBody = zod.object({
   "expectedRevision": zod.number().int().min(saveTutorDraftBodyExpectedRevisionMin)
 })
 
+export const saveTutorDraftResponseTurnsItemSelectionOneTextMax = 600;
+
+
+
+
 export const SaveTutorDraftResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['original', 'followup']),
-  "mode": zod.enum(['try', 'concept', 'steps']),
   "stage": zod.enum(['working', 'solved']),
   "attempt": zod.number().int(),
   "parentSessionId": zod.string().nullable(),
   "problem": zod.object({
-  "label": zod.string(),
-  "subject": zod.enum(['maths', 'programming']),
-  "text": zod.string()
+  "title": zod.string(),
+  "text": zod.string(),
+  "version": zod.number().int()
 }),
   "draft": zod.string(),
   "revision": zod.number().int(),
-  "reference": zod.object({
-  "status": zod.enum(['ready', 'pending', 'unavailable', 'needs_clarification']),
+  "plan": zod.object({
+  "status": zod.enum(['preparing', 'ready', 'limited', 'needs_clarification', 'failed']),
   "note": zod.string(),
-  "reviewed": zod.boolean()
+  "question": zod.string().nullable(),
+  "retryable": zod.boolean(),
+  "retryAfter": zod.string().nullable(),
+  "language": zod.enum(['python', 'text']),
+  "title": zod.string().nullable(),
+  "canCheck": zod.boolean(),
+  "checkedCases": zod.number().int(),
+  "stepsAvailable": zod.boolean(),
+  "nextContainsAnswer": zod.boolean(),
+  "singleStep": zod.boolean(),
+  "runTemplate": zod.string().nullable(),
+  "limits": zod.array(zod.string())
 }),
   "steps": zod.object({
-  "available": zod.boolean(),
-  "total": zod.number().int().nullable(),
-  "full": zod.boolean(),
-  "nextIsLast": zod.boolean(),
-  "nextContainsAnswer": zod.boolean(),
-  "revealed": zod.array(zod.object({
+  "shown": zod.array(zod.object({
   "index": zod.number().int(),
-  "show": zod.string(),
+  "action": zod.string(),
   "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-}))
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "full": zod.boolean()
 }),
   "turns": zod.array(zod.object({
   "id": zod.string(),
-  "kind": zod.enum(['ask', 'attempt', 'reveal', 'mode']),
-  "status": zod.enum(['pending', 'delivered', 'unavailable', 'stale']),
+  "kind": zod.string(),
+  "action": zod.enum(['ask', 'explain', 'hint', 'check', 'run', 'step', 'all_steps', 'why']),
+  "status": zod.enum(['pending', 'delivered', 'retryable', 'failed', 'superseded']),
   "revision": zod.number().int(),
   "message": zod.string(),
-  "help": zod.string().nullable(),
+  "selection": zod.union([zod.object({
+  "source": zod.enum(['problem', 'draft']),
+  "text": zod.string().min(1).max(saveTutorDraftResponseTurnsItemSelectionOneTextMax),
+  "line": zod.number().int().min(1).nullable()
+}),zod.null()]),
+  "input": zod.string().nullable(),
   "reply": zod.union([zod.object({
-  "action": zod.enum(['check_move', 'explain_concept', 'reveal_step', 'compare_cases', 'test_method', 'verdict', 'clarify', 'foothold', 'unavailable']),
+  "kind": zod.enum(['answer', 'explain', 'hint', 'question', 'predict', 'assess', 'steps', 'run', 'notice', 'legacy']),
   "text": zod.string(),
   "scope": zod.string().nullable(),
-  "assessment": zod.enum(['supported', 'contradicted', 'uncertain', 'not_assessed']),
-  "basis": zod.enum(['rule', 'reviewed', 'model', 'none']),
+  "quote": zod.string().nullable(),
+  "cases": zod.array(zod.object({
+  "id": zod.string(),
+  "input": zod.string(),
+  "expected": zod.string().nullable(),
+  "returned": zod.string().nullable(),
+  "printed": zod.string().nullable(),
+  "error": zod.string().nullable(),
+  "outcome": zod.enum(['match', 'mismatch', 'error', 'stopped', 'hidden'])
+})),
+  "run": zod.union([zod.object({
+  "input": zod.string().nullable(),
+  "status": zod.enum(['ok', 'error', 'stopped', 'timeout', 'syntax', 'unavailable']),
+  "returned": zod.string().nullable(),
+  "printed": zod.string(),
+  "printedCut": zod.boolean(),
+  "error": zod.string().nullable(),
+  "line": zod.number().int().nullable(),
+  "trace": zod.array(zod.object({
+  "line": zod.number().int(),
+  "fn": zod.string(),
+  "depth": zod.number().int(),
+  "vars": zod.record(zod.string(), zod.string()).optional(),
+  "returns": zod.string().optional()
+})),
+  "traceCut": zod.boolean()
+}),zod.null()]),
   "steps": zod.array(zod.object({
   "index": zod.number().int(),
-  "show": zod.string(),
+  "action": zod.string(),
   "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-})).optional()
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "assessment": zod.union([zod.object({
+  "output": zod.enum(['passed', 'failed', 'not_run']),
+  "passed": zod.number().int(),
+  "total": zod.number().int(),
+  "constraints": zod.enum(['met', 'not_met', 'not_assessed']),
+  "constraintsBasis": zod.enum(['measured', 'reasoned', 'none']),
+  "verdict": zod.enum(['solved', 'not_yet', 'none']),
+  "basis": zod.enum(['executed', 'reasoned'])
+}),zod.null()]),
+  "basis": zod.enum(['model', 'executed', 'prepared', 'evidence', 'none']),
+  "notice": zod.string().optional()
 }),zod.null()]),
   "notice": zod.string().nullable(),
+  "retryAfter": zod.string().nullable(),
+  "fromEarlierDraft": zod.boolean(),
+  "hasSnapshot": zod.boolean(),
+  "problemVersion": zod.number().int(),
   "createdAt": zod.string()
 })),
-  "priorExposure": zod.object({
-  "solutionSeen": zod.boolean(),
-  "earlierAttempts": zod.number().int()
+  "preferences": zod.object({
+  "noCode": zod.boolean()
 }),
   "followUp": zod.object({
   "status": zod.enum(['none', 'available', 'started', 'unavailable']),
   "sessionId": zod.string().nullable(),
   "note": zod.string()
 }),
-  "solutionProblemId": zod.string().nullable(),
   "firstAttemptRecorded": zod.boolean(),
-  "practiceAfterFeedback": zod.boolean(),
-  "aiAvailable": zod.boolean()
+  "priorExposure": zod.object({
+  "solutionSeen": zod.boolean(),
+  "earlierAttempts": zod.number().int()
+}),
+  "legacy": zod.boolean(),
+  "solutionProblemId": zod.string().nullable(),
+  "runtime": zod.object({
+  "ai": zod.boolean(),
+  "model": zod.string().nullable()
+})
 })
 
 
-export const PrepareTutorReferenceParams = zod.object({
+export const RetryTutorPreparationParams = zod.object({
   "id": zod.coerce.string()
 })
 
-export const PrepareTutorReferenceResponse = zod.object({
+export const retryTutorPreparationResponseTurnsItemSelectionOneTextMax = 600;
+
+
+
+
+export const RetryTutorPreparationResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['original', 'followup']),
-  "mode": zod.enum(['try', 'concept', 'steps']),
   "stage": zod.enum(['working', 'solved']),
   "attempt": zod.number().int(),
   "parentSessionId": zod.string().nullable(),
   "problem": zod.object({
-  "label": zod.string(),
-  "subject": zod.enum(['maths', 'programming']),
-  "text": zod.string()
+  "title": zod.string(),
+  "text": zod.string(),
+  "version": zod.number().int()
 }),
   "draft": zod.string(),
   "revision": zod.number().int(),
-  "reference": zod.object({
-  "status": zod.enum(['ready', 'pending', 'unavailable', 'needs_clarification']),
+  "plan": zod.object({
+  "status": zod.enum(['preparing', 'ready', 'limited', 'needs_clarification', 'failed']),
   "note": zod.string(),
-  "reviewed": zod.boolean()
+  "question": zod.string().nullable(),
+  "retryable": zod.boolean(),
+  "retryAfter": zod.string().nullable(),
+  "language": zod.enum(['python', 'text']),
+  "title": zod.string().nullable(),
+  "canCheck": zod.boolean(),
+  "checkedCases": zod.number().int(),
+  "stepsAvailable": zod.boolean(),
+  "nextContainsAnswer": zod.boolean(),
+  "singleStep": zod.boolean(),
+  "runTemplate": zod.string().nullable(),
+  "limits": zod.array(zod.string())
 }),
   "steps": zod.object({
-  "available": zod.boolean(),
-  "total": zod.number().int().nullable(),
-  "full": zod.boolean(),
-  "nextIsLast": zod.boolean(),
-  "nextContainsAnswer": zod.boolean(),
-  "revealed": zod.array(zod.object({
+  "shown": zod.array(zod.object({
   "index": zod.number().int(),
-  "show": zod.string(),
+  "action": zod.string(),
   "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-}))
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "full": zod.boolean()
 }),
   "turns": zod.array(zod.object({
   "id": zod.string(),
-  "kind": zod.enum(['ask', 'attempt', 'reveal', 'mode']),
-  "status": zod.enum(['pending', 'delivered', 'unavailable', 'stale']),
+  "kind": zod.string(),
+  "action": zod.enum(['ask', 'explain', 'hint', 'check', 'run', 'step', 'all_steps', 'why']),
+  "status": zod.enum(['pending', 'delivered', 'retryable', 'failed', 'superseded']),
   "revision": zod.number().int(),
   "message": zod.string(),
-  "help": zod.string().nullable(),
+  "selection": zod.union([zod.object({
+  "source": zod.enum(['problem', 'draft']),
+  "text": zod.string().min(1).max(retryTutorPreparationResponseTurnsItemSelectionOneTextMax),
+  "line": zod.number().int().min(1).nullable()
+}),zod.null()]),
+  "input": zod.string().nullable(),
   "reply": zod.union([zod.object({
-  "action": zod.enum(['check_move', 'explain_concept', 'reveal_step', 'compare_cases', 'test_method', 'verdict', 'clarify', 'foothold', 'unavailable']),
+  "kind": zod.enum(['answer', 'explain', 'hint', 'question', 'predict', 'assess', 'steps', 'run', 'notice', 'legacy']),
   "text": zod.string(),
   "scope": zod.string().nullable(),
-  "assessment": zod.enum(['supported', 'contradicted', 'uncertain', 'not_assessed']),
-  "basis": zod.enum(['rule', 'reviewed', 'model', 'none']),
+  "quote": zod.string().nullable(),
+  "cases": zod.array(zod.object({
+  "id": zod.string(),
+  "input": zod.string(),
+  "expected": zod.string().nullable(),
+  "returned": zod.string().nullable(),
+  "printed": zod.string().nullable(),
+  "error": zod.string().nullable(),
+  "outcome": zod.enum(['match', 'mismatch', 'error', 'stopped', 'hidden'])
+})),
+  "run": zod.union([zod.object({
+  "input": zod.string().nullable(),
+  "status": zod.enum(['ok', 'error', 'stopped', 'timeout', 'syntax', 'unavailable']),
+  "returned": zod.string().nullable(),
+  "printed": zod.string(),
+  "printedCut": zod.boolean(),
+  "error": zod.string().nullable(),
+  "line": zod.number().int().nullable(),
+  "trace": zod.array(zod.object({
+  "line": zod.number().int(),
+  "fn": zod.string(),
+  "depth": zod.number().int(),
+  "vars": zod.record(zod.string(), zod.string()).optional(),
+  "returns": zod.string().optional()
+})),
+  "traceCut": zod.boolean()
+}),zod.null()]),
   "steps": zod.array(zod.object({
   "index": zod.number().int(),
-  "show": zod.string(),
+  "action": zod.string(),
   "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-})).optional()
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "assessment": zod.union([zod.object({
+  "output": zod.enum(['passed', 'failed', 'not_run']),
+  "passed": zod.number().int(),
+  "total": zod.number().int(),
+  "constraints": zod.enum(['met', 'not_met', 'not_assessed']),
+  "constraintsBasis": zod.enum(['measured', 'reasoned', 'none']),
+  "verdict": zod.enum(['solved', 'not_yet', 'none']),
+  "basis": zod.enum(['executed', 'reasoned'])
+}),zod.null()]),
+  "basis": zod.enum(['model', 'executed', 'prepared', 'evidence', 'none']),
+  "notice": zod.string().optional()
 }),zod.null()]),
   "notice": zod.string().nullable(),
+  "retryAfter": zod.string().nullable(),
+  "fromEarlierDraft": zod.boolean(),
+  "hasSnapshot": zod.boolean(),
+  "problemVersion": zod.number().int(),
   "createdAt": zod.string()
 })),
-  "priorExposure": zod.object({
-  "solutionSeen": zod.boolean(),
-  "earlierAttempts": zod.number().int()
+  "preferences": zod.object({
+  "noCode": zod.boolean()
 }),
   "followUp": zod.object({
   "status": zod.enum(['none', 'available', 'started', 'unavailable']),
   "sessionId": zod.string().nullable(),
   "note": zod.string()
 }),
-  "solutionProblemId": zod.string().nullable(),
   "firstAttemptRecorded": zod.boolean(),
-  "practiceAfterFeedback": zod.boolean(),
-  "aiAvailable": zod.boolean()
+  "priorExposure": zod.object({
+  "solutionSeen": zod.boolean(),
+  "earlierAttempts": zod.number().int()
+}),
+  "legacy": zod.boolean(),
+  "solutionProblemId": zod.string().nullable(),
+  "runtime": zod.object({
+  "ai": zod.boolean(),
+  "model": zod.string().nullable()
+})
+})
+
+
+export const UpdateTutorProblemParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const updateTutorProblemBodyTextMax = 8000;
+
+export const updateTutorProblemBodyClarificationMax = 600;
+
+
+
+export const UpdateTutorProblemBody = zod.object({
+  "text": zod.string().max(updateTutorProblemBodyTextMax).optional(),
+  "clarification": zod.string().max(updateTutorProblemBodyClarificationMax).optional()
+})
+
+export const updateTutorProblemResponseTurnsItemSelectionOneTextMax = 600;
+
+
+
+
+export const UpdateTutorProblemResponse = zod.object({
+  "id": zod.string(),
+  "kind": zod.enum(['original', 'followup']),
+  "stage": zod.enum(['working', 'solved']),
+  "attempt": zod.number().int(),
+  "parentSessionId": zod.string().nullable(),
+  "problem": zod.object({
+  "title": zod.string(),
+  "text": zod.string(),
+  "version": zod.number().int()
+}),
+  "draft": zod.string(),
+  "revision": zod.number().int(),
+  "plan": zod.object({
+  "status": zod.enum(['preparing', 'ready', 'limited', 'needs_clarification', 'failed']),
+  "note": zod.string(),
+  "question": zod.string().nullable(),
+  "retryable": zod.boolean(),
+  "retryAfter": zod.string().nullable(),
+  "language": zod.enum(['python', 'text']),
+  "title": zod.string().nullable(),
+  "canCheck": zod.boolean(),
+  "checkedCases": zod.number().int(),
+  "stepsAvailable": zod.boolean(),
+  "nextContainsAnswer": zod.boolean(),
+  "singleStep": zod.boolean(),
+  "runTemplate": zod.string().nullable(),
+  "limits": zod.array(zod.string())
+}),
+  "steps": zod.object({
+  "shown": zod.array(zod.object({
+  "index": zod.number().int(),
+  "action": zod.string(),
+  "code": zod.string().nullable(),
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "full": zod.boolean()
+}),
+  "turns": zod.array(zod.object({
+  "id": zod.string(),
+  "kind": zod.string(),
+  "action": zod.enum(['ask', 'explain', 'hint', 'check', 'run', 'step', 'all_steps', 'why']),
+  "status": zod.enum(['pending', 'delivered', 'retryable', 'failed', 'superseded']),
+  "revision": zod.number().int(),
+  "message": zod.string(),
+  "selection": zod.union([zod.object({
+  "source": zod.enum(['problem', 'draft']),
+  "text": zod.string().min(1).max(updateTutorProblemResponseTurnsItemSelectionOneTextMax),
+  "line": zod.number().int().min(1).nullable()
+}),zod.null()]),
+  "input": zod.string().nullable(),
+  "reply": zod.union([zod.object({
+  "kind": zod.enum(['answer', 'explain', 'hint', 'question', 'predict', 'assess', 'steps', 'run', 'notice', 'legacy']),
+  "text": zod.string(),
+  "scope": zod.string().nullable(),
+  "quote": zod.string().nullable(),
+  "cases": zod.array(zod.object({
+  "id": zod.string(),
+  "input": zod.string(),
+  "expected": zod.string().nullable(),
+  "returned": zod.string().nullable(),
+  "printed": zod.string().nullable(),
+  "error": zod.string().nullable(),
+  "outcome": zod.enum(['match', 'mismatch', 'error', 'stopped', 'hidden'])
+})),
+  "run": zod.union([zod.object({
+  "input": zod.string().nullable(),
+  "status": zod.enum(['ok', 'error', 'stopped', 'timeout', 'syntax', 'unavailable']),
+  "returned": zod.string().nullable(),
+  "printed": zod.string(),
+  "printedCut": zod.boolean(),
+  "error": zod.string().nullable(),
+  "line": zod.number().int().nullable(),
+  "trace": zod.array(zod.object({
+  "line": zod.number().int(),
+  "fn": zod.string(),
+  "depth": zod.number().int(),
+  "vars": zod.record(zod.string(), zod.string()).optional(),
+  "returns": zod.string().optional()
+})),
+  "traceCut": zod.boolean()
+}),zod.null()]),
+  "steps": zod.array(zod.object({
+  "index": zod.number().int(),
+  "action": zod.string(),
+  "code": zod.string().nullable(),
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "assessment": zod.union([zod.object({
+  "output": zod.enum(['passed', 'failed', 'not_run']),
+  "passed": zod.number().int(),
+  "total": zod.number().int(),
+  "constraints": zod.enum(['met', 'not_met', 'not_assessed']),
+  "constraintsBasis": zod.enum(['measured', 'reasoned', 'none']),
+  "verdict": zod.enum(['solved', 'not_yet', 'none']),
+  "basis": zod.enum(['executed', 'reasoned'])
+}),zod.null()]),
+  "basis": zod.enum(['model', 'executed', 'prepared', 'evidence', 'none']),
+  "notice": zod.string().optional()
+}),zod.null()]),
+  "notice": zod.string().nullable(),
+  "retryAfter": zod.string().nullable(),
+  "fromEarlierDraft": zod.boolean(),
+  "hasSnapshot": zod.boolean(),
+  "problemVersion": zod.number().int(),
+  "createdAt": zod.string()
+})),
+  "preferences": zod.object({
+  "noCode": zod.boolean()
+}),
+  "followUp": zod.object({
+  "status": zod.enum(['none', 'available', 'started', 'unavailable']),
+  "sessionId": zod.string().nullable(),
+  "note": zod.string()
+}),
+  "firstAttemptRecorded": zod.boolean(),
+  "priorExposure": zod.object({
+  "solutionSeen": zod.boolean(),
+  "earlierAttempts": zod.number().int()
+}),
+  "legacy": zod.boolean(),
+  "solutionProblemId": zod.string().nullable(),
+  "runtime": zod.object({
+  "ai": zod.boolean(),
+  "model": zod.string().nullable()
+})
 })
 
 
@@ -967,176 +1291,175 @@ export const submitTutorTurnBodyDraftMax = 12000;
 
 export const submitTutorTurnBodyMessageMax = 2000;
 
+export const submitTutorTurnBodySelectionTextMax = 600;
+
+
+export const submitTutorTurnBodyInputMax = 300;
+
+export const submitTutorTurnBodyStepIndexMax = 30;
+
 
 
 export const SubmitTutorTurnBody = zod.object({
   "turnId": zod.string().min(submitTutorTurnBodyTurnIdMin).max(submitTutorTurnBodyTurnIdMax),
   "revision": zod.number().int().min(submitTutorTurnBodyRevisionMin),
   "draft": zod.string().max(submitTutorTurnBodyDraftMax),
+  "action": zod.enum(['ask', 'explain', 'hint', 'check', 'run', 'step', 'all_steps', 'why']),
   "message": zod.string().max(submitTutorTurnBodyMessageMax).optional(),
-  "help": zod.enum(['check', 'concept', 'hint', 'step', 'all_steps']).optional()
+  "selection": zod.object({
+  "source": zod.enum(['problem', 'draft']),
+  "text": zod.string().min(1).max(submitTutorTurnBodySelectionTextMax),
+  "line": zod.number().int().min(1).nullable()
+}).optional(),
+  "input": zod.string().max(submitTutorTurnBodyInputMax).optional(),
+  "stepIndex": zod.number().int().min(1).max(submitTutorTurnBodyStepIndexMax).optional()
 })
+
+export const submitTutorTurnResponseTurnsItemSelectionOneTextMax = 600;
+
+
+
 
 export const SubmitTutorTurnResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['original', 'followup']),
-  "mode": zod.enum(['try', 'concept', 'steps']),
   "stage": zod.enum(['working', 'solved']),
   "attempt": zod.number().int(),
   "parentSessionId": zod.string().nullable(),
   "problem": zod.object({
-  "label": zod.string(),
-  "subject": zod.enum(['maths', 'programming']),
-  "text": zod.string()
+  "title": zod.string(),
+  "text": zod.string(),
+  "version": zod.number().int()
 }),
   "draft": zod.string(),
   "revision": zod.number().int(),
-  "reference": zod.object({
-  "status": zod.enum(['ready', 'pending', 'unavailable', 'needs_clarification']),
+  "plan": zod.object({
+  "status": zod.enum(['preparing', 'ready', 'limited', 'needs_clarification', 'failed']),
   "note": zod.string(),
-  "reviewed": zod.boolean()
+  "question": zod.string().nullable(),
+  "retryable": zod.boolean(),
+  "retryAfter": zod.string().nullable(),
+  "language": zod.enum(['python', 'text']),
+  "title": zod.string().nullable(),
+  "canCheck": zod.boolean(),
+  "checkedCases": zod.number().int(),
+  "stepsAvailable": zod.boolean(),
+  "nextContainsAnswer": zod.boolean(),
+  "singleStep": zod.boolean(),
+  "runTemplate": zod.string().nullable(),
+  "limits": zod.array(zod.string())
 }),
   "steps": zod.object({
-  "available": zod.boolean(),
-  "total": zod.number().int().nullable(),
-  "full": zod.boolean(),
-  "nextIsLast": zod.boolean(),
-  "nextContainsAnswer": zod.boolean(),
-  "revealed": zod.array(zod.object({
+  "shown": zod.array(zod.object({
   "index": zod.number().int(),
-  "show": zod.string(),
+  "action": zod.string(),
   "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-}))
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "full": zod.boolean()
 }),
   "turns": zod.array(zod.object({
   "id": zod.string(),
-  "kind": zod.enum(['ask', 'attempt', 'reveal', 'mode']),
-  "status": zod.enum(['pending', 'delivered', 'unavailable', 'stale']),
+  "kind": zod.string(),
+  "action": zod.enum(['ask', 'explain', 'hint', 'check', 'run', 'step', 'all_steps', 'why']),
+  "status": zod.enum(['pending', 'delivered', 'retryable', 'failed', 'superseded']),
   "revision": zod.number().int(),
   "message": zod.string(),
-  "help": zod.string().nullable(),
+  "selection": zod.union([zod.object({
+  "source": zod.enum(['problem', 'draft']),
+  "text": zod.string().min(1).max(submitTutorTurnResponseTurnsItemSelectionOneTextMax),
+  "line": zod.number().int().min(1).nullable()
+}),zod.null()]),
+  "input": zod.string().nullable(),
   "reply": zod.union([zod.object({
-  "action": zod.enum(['check_move', 'explain_concept', 'reveal_step', 'compare_cases', 'test_method', 'verdict', 'clarify', 'foothold', 'unavailable']),
+  "kind": zod.enum(['answer', 'explain', 'hint', 'question', 'predict', 'assess', 'steps', 'run', 'notice', 'legacy']),
   "text": zod.string(),
   "scope": zod.string().nullable(),
-  "assessment": zod.enum(['supported', 'contradicted', 'uncertain', 'not_assessed']),
-  "basis": zod.enum(['rule', 'reviewed', 'model', 'none']),
+  "quote": zod.string().nullable(),
+  "cases": zod.array(zod.object({
+  "id": zod.string(),
+  "input": zod.string(),
+  "expected": zod.string().nullable(),
+  "returned": zod.string().nullable(),
+  "printed": zod.string().nullable(),
+  "error": zod.string().nullable(),
+  "outcome": zod.enum(['match', 'mismatch', 'error', 'stopped', 'hidden'])
+})),
+  "run": zod.union([zod.object({
+  "input": zod.string().nullable(),
+  "status": zod.enum(['ok', 'error', 'stopped', 'timeout', 'syntax', 'unavailable']),
+  "returned": zod.string().nullable(),
+  "printed": zod.string(),
+  "printedCut": zod.boolean(),
+  "error": zod.string().nullable(),
+  "line": zod.number().int().nullable(),
+  "trace": zod.array(zod.object({
+  "line": zod.number().int(),
+  "fn": zod.string(),
+  "depth": zod.number().int(),
+  "vars": zod.record(zod.string(), zod.string()).optional(),
+  "returns": zod.string().optional()
+})),
+  "traceCut": zod.boolean()
+}),zod.null()]),
   "steps": zod.array(zod.object({
   "index": zod.number().int(),
-  "show": zod.string(),
+  "action": zod.string(),
   "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-})).optional()
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "assessment": zod.union([zod.object({
+  "output": zod.enum(['passed', 'failed', 'not_run']),
+  "passed": zod.number().int(),
+  "total": zod.number().int(),
+  "constraints": zod.enum(['met', 'not_met', 'not_assessed']),
+  "constraintsBasis": zod.enum(['measured', 'reasoned', 'none']),
+  "verdict": zod.enum(['solved', 'not_yet', 'none']),
+  "basis": zod.enum(['executed', 'reasoned'])
+}),zod.null()]),
+  "basis": zod.enum(['model', 'executed', 'prepared', 'evidence', 'none']),
+  "notice": zod.string().optional()
 }),zod.null()]),
   "notice": zod.string().nullable(),
+  "retryAfter": zod.string().nullable(),
+  "fromEarlierDraft": zod.boolean(),
+  "hasSnapshot": zod.boolean(),
+  "problemVersion": zod.number().int(),
   "createdAt": zod.string()
 })),
-  "priorExposure": zod.object({
-  "solutionSeen": zod.boolean(),
-  "earlierAttempts": zod.number().int()
+  "preferences": zod.object({
+  "noCode": zod.boolean()
 }),
   "followUp": zod.object({
   "status": zod.enum(['none', 'available', 'started', 'unavailable']),
   "sessionId": zod.string().nullable(),
   "note": zod.string()
 }),
-  "solutionProblemId": zod.string().nullable(),
   "firstAttemptRecorded": zod.boolean(),
-  "practiceAfterFeedback": zod.boolean(),
-  "aiAvailable": zod.boolean()
-})
-
-
-export const RevealTutorStepParams = zod.object({
-  "id": zod.coerce.string()
-})
-
-export const revealTutorStepBodyTurnIdMin = 8;
-export const revealTutorStepBodyTurnIdMax = 64;
-
-export const revealTutorStepBodyIndexMax = 30;
-
-
-
-export const RevealTutorStepBody = zod.object({
-  "turnId": zod.string().min(revealTutorStepBodyTurnIdMin).max(revealTutorStepBodyTurnIdMax),
-  "amount": zod.enum(['next', 'all', 'why']),
-  "index": zod.number().int().min(1).max(revealTutorStepBodyIndexMax).optional()
-})
-
-export const RevealTutorStepResponse = zod.object({
-  "id": zod.string(),
-  "kind": zod.enum(['original', 'followup']),
-  "mode": zod.enum(['try', 'concept', 'steps']),
-  "stage": zod.enum(['working', 'solved']),
-  "attempt": zod.number().int(),
-  "parentSessionId": zod.string().nullable(),
-  "problem": zod.object({
-  "label": zod.string(),
-  "subject": zod.enum(['maths', 'programming']),
-  "text": zod.string()
-}),
-  "draft": zod.string(),
-  "revision": zod.number().int(),
-  "reference": zod.object({
-  "status": zod.enum(['ready', 'pending', 'unavailable', 'needs_clarification']),
-  "note": zod.string(),
-  "reviewed": zod.boolean()
-}),
-  "steps": zod.object({
-  "available": zod.boolean(),
-  "total": zod.number().int().nullable(),
-  "full": zod.boolean(),
-  "nextIsLast": zod.boolean(),
-  "nextContainsAnswer": zod.boolean(),
-  "revealed": zod.array(zod.object({
-  "index": zod.number().int(),
-  "show": zod.string(),
-  "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-}))
-}),
-  "turns": zod.array(zod.object({
-  "id": zod.string(),
-  "kind": zod.enum(['ask', 'attempt', 'reveal', 'mode']),
-  "status": zod.enum(['pending', 'delivered', 'unavailable', 'stale']),
-  "revision": zod.number().int(),
-  "message": zod.string(),
-  "help": zod.string().nullable(),
-  "reply": zod.union([zod.object({
-  "action": zod.enum(['check_move', 'explain_concept', 'reveal_step', 'compare_cases', 'test_method', 'verdict', 'clarify', 'foothold', 'unavailable']),
-  "text": zod.string(),
-  "scope": zod.string().nullable(),
-  "assessment": zod.enum(['supported', 'contradicted', 'uncertain', 'not_assessed']),
-  "basis": zod.enum(['rule', 'reviewed', 'model', 'none']),
-  "steps": zod.array(zod.object({
-  "index": zod.number().int(),
-  "show": zod.string(),
-  "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-})).optional()
-}),zod.null()]),
-  "notice": zod.string().nullable(),
-  "createdAt": zod.string()
-})),
   "priorExposure": zod.object({
   "solutionSeen": zod.boolean(),
   "earlierAttempts": zod.number().int()
 }),
-  "followUp": zod.object({
-  "status": zod.enum(['none', 'available', 'started', 'unavailable']),
-  "sessionId": zod.string().nullable(),
-  "note": zod.string()
-}),
+  "legacy": zod.boolean(),
   "solutionProblemId": zod.string().nullable(),
-  "firstAttemptRecorded": zod.boolean(),
-  "practiceAfterFeedback": zod.boolean(),
-  "aiAvailable": zod.boolean()
+  "runtime": zod.object({
+  "ai": zod.boolean(),
+  "model": zod.string().nullable()
+})
+})
+
+
+export const GetTutorTurnDraftParams = zod.object({
+  "id": zod.coerce.string(),
+  "turnId": zod.coerce.string()
+})
+
+export const GetTutorTurnDraftResponse = zod.object({
+  "turnId": zod.string(),
+  "revision": zod.number().int(),
+  "draft": zod.string()
 })
 
 
@@ -1144,76 +1467,139 @@ export const StartTutorFollowUpParams = zod.object({
   "id": zod.coerce.string()
 })
 
+export const startTutorFollowUpResponseTurnsItemSelectionOneTextMax = 600;
+
+
+
+
 export const StartTutorFollowUpResponse = zod.object({
   "id": zod.string(),
   "kind": zod.enum(['original', 'followup']),
-  "mode": zod.enum(['try', 'concept', 'steps']),
   "stage": zod.enum(['working', 'solved']),
   "attempt": zod.number().int(),
   "parentSessionId": zod.string().nullable(),
   "problem": zod.object({
-  "label": zod.string(),
-  "subject": zod.enum(['maths', 'programming']),
-  "text": zod.string()
+  "title": zod.string(),
+  "text": zod.string(),
+  "version": zod.number().int()
 }),
   "draft": zod.string(),
   "revision": zod.number().int(),
-  "reference": zod.object({
-  "status": zod.enum(['ready', 'pending', 'unavailable', 'needs_clarification']),
+  "plan": zod.object({
+  "status": zod.enum(['preparing', 'ready', 'limited', 'needs_clarification', 'failed']),
   "note": zod.string(),
-  "reviewed": zod.boolean()
+  "question": zod.string().nullable(),
+  "retryable": zod.boolean(),
+  "retryAfter": zod.string().nullable(),
+  "language": zod.enum(['python', 'text']),
+  "title": zod.string().nullable(),
+  "canCheck": zod.boolean(),
+  "checkedCases": zod.number().int(),
+  "stepsAvailable": zod.boolean(),
+  "nextContainsAnswer": zod.boolean(),
+  "singleStep": zod.boolean(),
+  "runTemplate": zod.string().nullable(),
+  "limits": zod.array(zod.string())
 }),
   "steps": zod.object({
-  "available": zod.boolean(),
-  "total": zod.number().int().nullable(),
-  "full": zod.boolean(),
-  "nextIsLast": zod.boolean(),
-  "nextContainsAnswer": zod.boolean(),
-  "revealed": zod.array(zod.object({
+  "shown": zod.array(zod.object({
   "index": zod.number().int(),
-  "show": zod.string(),
+  "action": zod.string(),
   "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-}))
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "full": zod.boolean()
 }),
   "turns": zod.array(zod.object({
   "id": zod.string(),
-  "kind": zod.enum(['ask', 'attempt', 'reveal', 'mode']),
-  "status": zod.enum(['pending', 'delivered', 'unavailable', 'stale']),
+  "kind": zod.string(),
+  "action": zod.enum(['ask', 'explain', 'hint', 'check', 'run', 'step', 'all_steps', 'why']),
+  "status": zod.enum(['pending', 'delivered', 'retryable', 'failed', 'superseded']),
   "revision": zod.number().int(),
   "message": zod.string(),
-  "help": zod.string().nullable(),
+  "selection": zod.union([zod.object({
+  "source": zod.enum(['problem', 'draft']),
+  "text": zod.string().min(1).max(startTutorFollowUpResponseTurnsItemSelectionOneTextMax),
+  "line": zod.number().int().min(1).nullable()
+}),zod.null()]),
+  "input": zod.string().nullable(),
   "reply": zod.union([zod.object({
-  "action": zod.enum(['check_move', 'explain_concept', 'reveal_step', 'compare_cases', 'test_method', 'verdict', 'clarify', 'foothold', 'unavailable']),
+  "kind": zod.enum(['answer', 'explain', 'hint', 'question', 'predict', 'assess', 'steps', 'run', 'notice', 'legacy']),
   "text": zod.string(),
   "scope": zod.string().nullable(),
-  "assessment": zod.enum(['supported', 'contradicted', 'uncertain', 'not_assessed']),
-  "basis": zod.enum(['rule', 'reviewed', 'model', 'none']),
+  "quote": zod.string().nullable(),
+  "cases": zod.array(zod.object({
+  "id": zod.string(),
+  "input": zod.string(),
+  "expected": zod.string().nullable(),
+  "returned": zod.string().nullable(),
+  "printed": zod.string().nullable(),
+  "error": zod.string().nullable(),
+  "outcome": zod.enum(['match', 'mismatch', 'error', 'stopped', 'hidden'])
+})),
+  "run": zod.union([zod.object({
+  "input": zod.string().nullable(),
+  "status": zod.enum(['ok', 'error', 'stopped', 'timeout', 'syntax', 'unavailable']),
+  "returned": zod.string().nullable(),
+  "printed": zod.string(),
+  "printedCut": zod.boolean(),
+  "error": zod.string().nullable(),
+  "line": zod.number().int().nullable(),
+  "trace": zod.array(zod.object({
+  "line": zod.number().int(),
+  "fn": zod.string(),
+  "depth": zod.number().int(),
+  "vars": zod.record(zod.string(), zod.string()).optional(),
+  "returns": zod.string().optional()
+})),
+  "traceCut": zod.boolean()
+}),zod.null()]),
   "steps": zod.array(zod.object({
   "index": zod.number().int(),
-  "show": zod.string(),
+  "action": zod.string(),
   "code": zod.string().nullable(),
-  "why": zod.string().nullish(),
-  "hasWhy": zod.boolean().optional()
-})).optional()
+  "why": zod.string().nullable(),
+  "hasWhy": zod.boolean()
+})),
+  "assessment": zod.union([zod.object({
+  "output": zod.enum(['passed', 'failed', 'not_run']),
+  "passed": zod.number().int(),
+  "total": zod.number().int(),
+  "constraints": zod.enum(['met', 'not_met', 'not_assessed']),
+  "constraintsBasis": zod.enum(['measured', 'reasoned', 'none']),
+  "verdict": zod.enum(['solved', 'not_yet', 'none']),
+  "basis": zod.enum(['executed', 'reasoned'])
+}),zod.null()]),
+  "basis": zod.enum(['model', 'executed', 'prepared', 'evidence', 'none']),
+  "notice": zod.string().optional()
 }),zod.null()]),
   "notice": zod.string().nullable(),
+  "retryAfter": zod.string().nullable(),
+  "fromEarlierDraft": zod.boolean(),
+  "hasSnapshot": zod.boolean(),
+  "problemVersion": zod.number().int(),
   "createdAt": zod.string()
 })),
-  "priorExposure": zod.object({
-  "solutionSeen": zod.boolean(),
-  "earlierAttempts": zod.number().int()
+  "preferences": zod.object({
+  "noCode": zod.boolean()
 }),
   "followUp": zod.object({
   "status": zod.enum(['none', 'available', 'started', 'unavailable']),
   "sessionId": zod.string().nullable(),
   "note": zod.string()
 }),
-  "solutionProblemId": zod.string().nullable(),
   "firstAttemptRecorded": zod.boolean(),
-  "practiceAfterFeedback": zod.boolean(),
-  "aiAvailable": zod.boolean()
+  "priorExposure": zod.object({
+  "solutionSeen": zod.boolean(),
+  "earlierAttempts": zod.number().int()
+}),
+  "legacy": zod.boolean(),
+  "solutionProblemId": zod.string().nullable(),
+  "runtime": zod.object({
+  "ai": zod.boolean(),
+  "model": zod.string().nullable()
+})
 })
 
 
@@ -1225,11 +1611,67 @@ export const GetLearningRecordResponse = zod.object({
   "task": zod.string(),
   "attempt": zod.number().int(),
   "startedAt": zod.string(),
+  "updatedAt": zod.string(),
   "status": zod.enum(['in_progress', 'completed']),
   "help": zod.array(zod.string()),
+  "firstAttempt": zod.union([zod.object({
+  "at": zod.string(),
+  "unaided": zod.boolean(),
+  "result": zod.string(),
+  "turnId": zod.string()
+}),zod.null()]),
   "observation": zod.string().nullable(),
   "notes": zod.array(zod.string()),
-  "withheld": zod.boolean()
+  "withheld": zod.boolean(),
+  "disputed": zod.boolean(),
+  "attempts": zod.number().int()
+})),
+  "patterns": zod.array(zod.object({
+  "statement": zod.string(),
+  "sessionIds": zod.array(zod.string())
+}))
+})
+
+
+export const DisputeLearningRecordParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const disputeLearningRecordBodyNoteMin = 3;
+export const disputeLearningRecordBodyNoteMax = 500;
+
+
+
+export const DisputeLearningRecordBody = zod.object({
+  "note": zod.string().min(disputeLearningRecordBodyNoteMin).max(disputeLearningRecordBodyNoteMax)
+})
+
+export const DisputeLearningRecordResponse = zod.object({
+  "note": zod.string(),
+  "entries": zod.array(zod.object({
+  "sessionId": zod.string(),
+  "kind": zod.enum(['original', 'followup']),
+  "task": zod.string(),
+  "attempt": zod.number().int(),
+  "startedAt": zod.string(),
+  "updatedAt": zod.string(),
+  "status": zod.enum(['in_progress', 'completed']),
+  "help": zod.array(zod.string()),
+  "firstAttempt": zod.union([zod.object({
+  "at": zod.string(),
+  "unaided": zod.boolean(),
+  "result": zod.string(),
+  "turnId": zod.string()
+}),zod.null()]),
+  "observation": zod.string().nullable(),
+  "notes": zod.array(zod.string()),
+  "withheld": zod.boolean(),
+  "disputed": zod.boolean(),
+  "attempts": zod.number().int()
+})),
+  "patterns": zod.array(zod.object({
+  "statement": zod.string(),
+  "sessionIds": zod.array(zod.string())
 }))
 })
 

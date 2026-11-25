@@ -4,17 +4,24 @@
  * Api
  * OpenAPI spec version: 0.1.0
  */
-import type { TutorReplyAction } from './tutorReplyAction';
-import type { TutorReplyAssessment } from './tutorReplyAssessment';
+import type { TutorAssessment } from './tutorAssessment';
+import type { TutorCase } from './tutorCase';
 import type { TutorReplyBasis } from './tutorReplyBasis';
+import type { TutorReplyKind } from './tutorReplyKind';
+import type { TutorRun } from './tutorRun';
 import type { TutorStep } from './tutorStep';
 
 export interface TutorReply {
-  action: TutorReplyAction;
+  kind: TutorReplyKind;
   text: string;
   /** @nullable */
   scope: string | null;
-  assessment: TutorReplyAssessment;
+  /** @nullable */
+  quote: string | null;
+  cases: TutorCase[];
+  run: TutorRun | null;
+  steps: TutorStep[];
+  assessment: TutorAssessment | null;
   basis: TutorReplyBasis;
-  steps?: TutorStep[];
+  notice?: string;
 }

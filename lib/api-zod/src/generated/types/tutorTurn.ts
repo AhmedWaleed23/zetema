@@ -5,19 +5,27 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { TutorReply } from './tutorReply';
-import type { TutorTurnKind } from './tutorTurnKind';
+import type { TutorSelection } from './tutorSelection';
+import type { TutorTurnAction } from './tutorTurnAction';
 import type { TutorTurnStatus } from './tutorTurnStatus';
 
 export interface TutorTurn {
   id: string;
-  kind: TutorTurnKind;
+  kind: string;
+  action: TutorTurnAction;
   status: TutorTurnStatus;
   revision: number;
   message: string;
+  selection: TutorSelection | null;
   /** @nullable */
-  help: string | null;
+  input: string | null;
   reply: TutorReply | null;
   /** @nullable */
   notice: string | null;
+  /** @nullable */
+  retryAfter: string | null;
+  fromEarlierDraft: boolean;
+  hasSnapshot: boolean;
+  problemVersion: number;
   createdAt: string;
 }

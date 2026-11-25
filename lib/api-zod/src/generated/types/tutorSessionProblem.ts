@@ -4,10 +4,9 @@
  * Api
  * OpenAPI spec version: 0.1.0
  */
-import type { TutorSessionProblemSubject } from './tutorSessionProblemSubject';
 
 export type TutorSessionProblem = {
-  label: string;
-  subject: TutorSessionProblemSubject;
+  title: string;
   text: string;
+  version: number;
 };
