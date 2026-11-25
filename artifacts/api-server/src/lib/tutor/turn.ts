@@ -632,8 +632,8 @@ export function evidenceOnly(
   const growthNote = !limit
     ? ""
     : e.growthVerdict === "over"
-      ? ` The assignment also asks for this limit: "${limit.text}". Measured on growing inputs, the number of steps your code took grew faster than that allows.`
-      : ` The assignment also has this limit: "${limit.text}". That was not judged here.`;
+      ? ` The assignment also asks for this limit: "${limit.text.replace(/\.$/, "")}". Measured on growing inputs, the number of steps your code took grew faster than that allows.`
+      : ` The assignment also has this limit: "${limit.text.replace(/\.$/, "")}". That was not judged here.`;
   const text = failing
     ? `Your code was run on ${e.total} checked inputs and matched ${e.passed}. Here is one it did not match.${growthNote}`
     : `Your code was run on ${e.total} checked inputs and matched all of them.${growthNote} Whether the method is right in general was not judged, because the tutor model did not give a usable reply.`;

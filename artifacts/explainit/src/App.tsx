@@ -14,7 +14,8 @@ import ProblemPage from "@/pages/problem";
 import Contributions from "@/pages/contributions";
 import SubmitPage from "@/pages/submit";
 import LeaderboardPage from "@/pages/leaderboard";
-import TutorPage from "@/pages/tutor";
+import WorkspacePage from "@/pages/workspace";
+import HomePage from "@/pages/home";
 import RecordPage from "@/pages/record";
 import { AppShell } from "@/components/app-shell";
 import { errStatus } from "@/lib/explain";
@@ -166,7 +167,7 @@ function HomeRedirect() {
   const { isLoaded, isSignedIn } = useAuth();
   // Public content must not wait for authentication. Keep the same Landing
   // mounted as Clerk loads or fails so the selected example stage survives.
-  return isLoaded && isSignedIn ? <Redirect to="/explore" /> : <Landing />;
+  return isLoaded && isSignedIn ? <Redirect to="/home" /> : <Landing />;
 }
 
 function Protected({ children }: { children: ReactNode }) {
@@ -190,14 +191,15 @@ function Router() {
         <Route path="/" component={HomeRedirect} />
         <Route path="/sign-in/*?" component={SignInPage} />
         <Route path="/sign-up/*?" component={SignUpPage} />
+        <Route path="/home"><Protected><HomePage /></Protected></Route>
         <Route path="/explore"><Protected><Explore /></Protected></Route>
         <Route path="/problems/:id"><Protected><ProblemPage /></Protected></Route>
         <Route path="/contributions"><Protected><Contributions /></Protected></Route>
         <Route path="/submit"><Protected><SubmitPage /></Protected></Route>
         <Route path="/leaderboard"><Protected><LeaderboardPage /></Protected></Route>
-        <Route path="/practice/problem/:problemId"><Protected><TutorPage /></Protected></Route>
-        <Route path="/practice/submission/:submissionId"><Protected><TutorPage /></Protected></Route>
-        <Route path="/practice/:id"><Protected><TutorPage /></Protected></Route>
+        <Route path="/practice/problem/:problemId"><Protected><WorkspacePage /></Protected></Route>
+        <Route path="/practice/submission/:submissionId"><Protected><WorkspacePage /></Protected></Route>
+        <Route path="/practice/:id"><Protected><WorkspacePage /></Protected></Route>
         <Route path="/record"><Protected><RecordPage /></Protected></Route>
         <Route component={NotFound} />
       </Switch>
