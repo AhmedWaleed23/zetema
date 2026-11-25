@@ -1,0 +1,1138 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { pool } from "@workspace/db";
+import {
+  StartTutorSessionResponse,
+  GetLearningRecordResponse,
+} from "@workspace/api-zod";
+import { AppError } from "../src/lib/openrouter";
+import { confirmSubmission } from "../src/lib/problem-service";
+import { planKey, storeSharedPlan } from "../src/lib/tutor/plan";
+import { REVIEWED_PLANS } from "../src/lib/tutor/reviewed";
+import {
+  startSession,
+  getSession,
+  saveDraft,
+  retryPlan,
+  updateProblem,
+  submitTurn,
+  turnDraft,
+  startFollowUp,
+  learningRecord,
+  disputeRecord,
+  type Action,
+  type Selection,
+} from "../src/lib/tutor/service";
+import { exercise, FOLLOW_UPS } from "./fixtures/exercises";
+import {
+  scriptedFollowUp,
+  scriptedPlan,
+  scriptedTutor,
+} from "./fixtures/scripted-model";
+
+// Service checks against the development database with a replaced provider and the real code runner.
+// Every model reply here is scripted; every run result is a real execution. None of this is live inference.
+const run = `tutor-check-${randomUUID()}`;
+const learners: string[] = [];
+type Handler = (data: any) => unknown;
+const handlers: { plan?: Handler; tutor?: Handler; follow?: Handler } = {};
+const calls = { plan: 0, tutor: 0, follow: 0 };
+const tutorPayloads: any[] = [];
+const nativeFetch = globalThis.fetch;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function installProvider() {
+  process.env.OPENROUTER_API_KEY = "fixture-placeholder-not-a-key";
+  process.env.OPENROUTER_MODEL = `${run}:free`;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (!url.startsWith("https://openrouter.ai/"))
+      return nativeFetch(input, init);
+    if (url.endsWith("/models"))
+      return Response.json({
+        data: [
+          {
+            id: `${run}:free`,
+            pricing: { prompt: "0", completion: "0" },
+            supported_parameters: ["response_format", "structured_outputs"],
+            architecture: { input_modalities: ["text"] },
+          },
+        ],
+      });
+    if (url.endsWith("/key"))
+      return Response.json({
+        data: { free_model_daily_requests: { remaining: 40 } },
+      });
+    const body = JSON.parse(String(init?.body)),
+      system = String(body.messages[0].content);
+    const data = JSON.parse(body.messages[1].content).untrusted_data;
+    const kind = system.startsWith("You prepare a private teaching plan")
+      ? "plan"
+      : system.startsWith("You write one turn for a tutor")
+        ? "tutor"
+        : system.startsWith("You propose one follow-up")
+          ? "follow"
+          : null;
+    if (!kind) throw new Error(`unexpected prompt: ${system.slice(0, 40)}`);
+    calls[kind]++;
+    if (kind === "tutor") tutorPayloads.push(data);
+    const fallback =
+      kind === "plan"
+        ? scriptedPlan(String(data.confirmed_problem))
+        : kind === "tutor"
+          ? scriptedTutor(data)
+          : scriptedFollowUp(data);
+    const output = await (handlers[kind] ? handlers[kind]!(data) : fallback);
+    if (output instanceof Response) return output;
+    if (typeof output === "string")
+      return Response.json({
+        model: `${run}:free`,
+        choices: [{ finish_reason: "stop", message: { content: output } }],
+        usage: { cost: 0 },
+      });
+    return Response.json({
+      model: `${run}:free`,
+      choices: [
+        { finish_reason: "stop", message: { content: JSON.stringify(output) } },
+      ],
+      usage: { cost: 0, total_tokens: 10 },
+    });
+  };
+}
+async function learner() {
+  const id = `${run}-${learners.length}`;
+  learners.push(id);
+  await pool.query(
+    "INSERT INTO learners(id,name) VALUES($1,'Isolated verification fixture')",
+    [id],
+  );
+  return id;
+}
+const freeBudget = (owner: string) =>
+  pool.query("DELETE FROM inference_requests WHERE author_id=$1", [owner]);
+type Session = Awaited<ReturnType<typeof getSession>>;
+async function open(owner: string, key: string) {
+  const submission = await confirmSubmission(owner, exercise(key).text);
+  await freeBudget(owner);
+  return ready(
+    owner,
+    (await startSession(owner, { submissionId: submission.id })).id,
+  );
+}
+async function ready(owner: string, id: string): Promise<Session> {
+  for (let i = 0; i < 240; i++) {
+    const s = await getSession(owner, id);
+    if (s.plan.status !== "preparing") return s;
+    await pause(250);
+  }
+  throw new Error("plan never left preparing");
+}
+async function act(
+  owner: string,
+  s: Session,
+  action: Action,
+  extra: {
+    draft?: string;
+    message?: string;
+    selection?: Selection;
+    input?: string;
+    turnId?: string;
+    stepIndex?: number;
+    keepBudget?: boolean;
+  } = {},
+) {
+  if (!extra.keepBudget) await freeBudget(owner);
+  return submitTurn(owner, s.id, {
+    turnId: extra.turnId ?? randomUUID(),
+    revision: s.revision,
+    draft: extra.draft ?? s.draft,
+    action,
+    message: extra.message ?? "",
+    selection: extra.selection ?? null,
+    input: extra.input ?? "",
+    stepIndex: extra.stepIndex ?? null,
+  });
+}
+const last = (s: Session) => s.turns[s.turns.length - 1]!;
+const wire = (s: unknown) => JSON.stringify(StartTutorSessionResponse.parse(s));
+const is409 = (e: unknown) => e instanceof AppError && e.status === 409;
+
+async function intake() {
+  const a = await learner(),
+    before = calls.plan,
+    boundary = exercise("boundary");
+  const submission = await confirmSubmission(a, boundary.text);
+  const [first, second] = await Promise.all([
+    startSession(a, { submissionId: submission.id }),
+    startSession(a, { submissionId: submission.id }),
+  ]);
+  assert.equal(first.id, second.id, "a double submit opens one workspace");
+  assert.equal(first.turns.length, 0);
+  let s = await ready(a, first.id);
+  await getSession(a, first.id);
+  assert.equal(
+    calls.plan - before,
+    1,
+    "A01/A07: the plan is prepared exactly once, by the model, without being asked",
+  );
+  assert.equal(s.plan.status, "ready");
+  assert.equal(s.plan.checkedCases, 10);
+  assert.equal(
+    s.plan.runTemplate,
+    "first_last([1, 3, 3, 3, 9], 3)",
+    "only the assignment's own example is offered as a run input",
+  );
+  const hidden = [
+    /lower\(target/,
+    /hi = mid/,
+    /keep-searching/,
+    /continuing past a match/,
+    /\[2, 2, 2, 2\]/,
+    /Walking over equal/,
+    /halving the range/,
+  ];
+  for (const re of hidden)
+    assert.equal(re.test(wire(s)), false, `A10: ${re} stays private`);
+  assert.equal(s.steps.shown.length, 0);
+
+  // A06: a question sent while the plan is still being prepared is answered once, against the draft it came with.
+  const b = await learner();
+  handlers.plan = async (data) => {
+    await pause(2500);
+    return scriptedPlan(String(data.confirmed_problem));
+  };
+  const slow = await startSession(b, {
+    submissionId: (await confirmSubmission(b, boundary.text)).id,
+  });
+  assert.equal(slow.plan.status, "preparing");
+  const asked = await act(b, slow, "ask", {
+    draft: "# thinking",
+    message: "What does occurrence mean?",
+  });
+  handlers.plan = undefined;
+  assert.equal(asked.turns.length, 1);
+  assert.equal(last(asked).status, "delivered");
+  assert.equal(last(asked).reply?.kind, "explain");
+  assert.equal(last(asked).revision, 1);
+  assert.equal(asked.plan.status, "ready");
+  assert.match(last(asked).reply!.text, /banana/);
+  assert.equal(
+    /halving|lower\(/.test(wire(asked)),
+    false,
+    "C02: the meaning of a term is explained without the algorithm",
+  );
+
+  // A08: a correction made while the first version is still preparing governs the session; the older run cannot overwrite it.
+  const c = await learner();
+  handlers.plan = async (data) => {
+    const text = String(data.confirmed_problem);
+    if (/count_ways/.test(text)) await pause(3000);
+    return scriptedPlan(text);
+  };
+  const v1 = await startSession(c, {
+    submissionId: (await confirmSubmission(c, exercise("staircase").text)).id,
+  });
+  await freeBudget(c);
+  const corrected = await ready(
+    c,
+    (await updateProblem(c, v1.id, { text: exercise("pairs").text })).id,
+  );
+  assert.equal(corrected.problem.version, 2);
+  assert.equal(corrected.plan.title, exercise("pairs").plan.title);
+  await pause(3500);
+  handlers.plan = undefined;
+  const settled = await getSession(c, v1.id);
+  assert.equal(
+    settled.plan.title,
+    exercise("pairs").plan.title,
+    "the slow plan for the earlier wording did not replace the corrected one",
+  );
+  assert.equal(
+    settled.turns.some((t) => t.kind === "version"),
+    true,
+  );
+  const { rows } = await pool.query(
+    "SELECT status FROM tutor_plans WHERE owner_id=$1 AND key=$2",
+    [c, planKey(exercise("staircase").text)],
+  );
+  assert.equal(
+    rows[0].status,
+    "ready",
+    "the earlier version's plan is kept under its own key",
+  );
+
+  // A05: one open question; vocabulary still answered; no verdict until it is settled.
+  const d = await learner();
+  let amb = await open(d, "ambiguous");
+  assert.equal(amb.plan.status, "needs_clarification");
+  assert.match(amb.plan.question ?? "", /even number of entries/);
+  amb = await act(d, amb, "check", {
+    draft: exercise("ambiguous").drafts.left!,
+  });
+  assert.notEqual(
+    last(amb).reply?.assessment?.verdict,
+    "solved",
+    "no verdict while the task is ambiguous",
+  );
+  assert.equal(amb.stage, "working");
+  await freeBudget(d);
+  amb = await ready(
+    d,
+    (await updateProblem(d, amb.id, { clarification: "the left one" })).id,
+  );
+  assert.equal(amb.plan.status, "ready");
+  amb = await act(d, amb, "check");
+  assert.equal(last(amb).reply?.assessment?.verdict, "solved");
+  assert.equal(
+    last(amb).reply?.assessment?.total,
+    5,
+    "the clarified version is checked on its own cases",
+  );
+}
+
+async function actions() {
+  const a = await learner(),
+    boundary = exercise("boundary");
+  let s = await open(a, "boundary");
+  // B03/B04: one deliberate click shows one step, nothing more; "why" explains it; the draft survives.
+  s = await act(a, s, "step", { draft: "lo = 0" });
+  assert.equal(last(s).reply?.steps.length, 1);
+  assert.equal(last(s).reply?.steps[0]?.why, null);
+  assert.equal(s.steps.shown.length, 1);
+  assert.equal(
+    /lower\(target \+ 1\)/.test(wire(s)),
+    false,
+    "later steps are not shipped early",
+  );
+  const turnId = randomUUID();
+  s = await act(a, s, "why", { stepIndex: 1, turnId });
+  s = await act(a, s, "why", { stepIndex: 1, turnId });
+  assert.match(last(s).reply!.steps[0]!.why!, /halves/);
+  assert.equal(
+    s.turns.length,
+    2,
+    "F03: a repeated click with the same id is one action",
+  );
+  assert.equal(s.draft, "lo = 0");
+  // B06: a typed request and the button reach the same reveal.
+  const typed = await act(a, s, "ask", {
+    message: "can you show me the next step please",
+  });
+  assert.equal(last(typed).reply?.kind, "steps");
+  assert.equal(last(typed).reply?.steps[0]?.index, 2);
+  s = await act(a, typed, "all_steps");
+  assert.equal(s.steps.full, true);
+  assert.equal(s.steps.shown.length, 3);
+  assert.equal(
+    (await getSession(a, s.id)).steps.shown.length,
+    3,
+    "a refresh shows the same exposure",
+  );
+  // C06: "no code" persists, and a later reply that contains code is withheld.
+  const b = await learner();
+  let t = await open(b, "boundary");
+  t = await act(b, t, "ask", {
+    draft: boundary.drafts.midpoint!,
+    message: "give me a hint but no cod please",
+  });
+  assert.equal(t.preferences.noCode, true);
+  assert.equal(last(t).reply?.kind, "hint");
+  handlers.tutor = () => ({
+    ...scriptedTutor({ student: { request: "hint" }, plan: {} }),
+    text: "Change it to:\n    hi = mid - 1",
+  });
+  t = await act(b, t, "hint");
+  handlers.tutor = undefined;
+  assert.notEqual(
+    last(t).reply?.basis,
+    "model",
+    "a reply with code against the standing preference is not shown",
+  );
+  assert.equal(/hi = mid - 1\b/.test(last(t).reply?.text ?? ""), false);
+  handlers.tutor = () => ({
+    ...scriptedTutor({ student: { request: "ask" }, plan: {} }),
+    move: "show_step",
+  });
+  t = await act(b, t, "hint", { message: "please don't show another step" });
+  handlers.tutor = undefined;
+  assert.equal(
+    t.steps.shown.length,
+    0,
+    "a hint request never reveals a worked step",
+  );
+
+  // B05: a check uses the just-typed line; a late autosave cannot overwrite it.
+  const c = await learner();
+  let u = await open(c, "boundary");
+  const stale = u.revision;
+  u = await act(c, u, "check", { draft: boundary.drafts.twoSearches! });
+  assert.equal(last(u).reply?.assessment?.verdict, "solved");
+  await assert.rejects(saveDraft(c, u.id, "older text", stale), is409);
+  assert.equal((await getSession(c, u.id)).draft, boundary.drafts.twoSearches);
+  // B11: the draft a reply was about can be read back.
+  assert.equal(
+    (await turnDraft(c, u.id, last(u).id)).draft,
+    boundary.drafts.twoSearches,
+  );
+}
+
+async function conversations() {
+  await storeSharedPlan(REVIEWED_PLANS[0]!.text, REVIEWED_PLANS[0]!.plan);
+  const zero =
+    "def greatest(nums):\n    largest = 0\n    for n in nums:\n        if n > largest:\n            largest = n\n    return largest\n";
+  // Conversation A: the same code, two different requests.
+  const a = await learner(),
+    before = calls.plan;
+  let s = await ready(
+    a,
+    (await startSession(a, { problemId: "greatest-in-list" })).id,
+  );
+  assert.equal(
+    calls.plan,
+    before,
+    "a reviewed plan is used without a preparation call",
+  );
+  s = await act(a, s, "ask", {
+    draft: zero,
+    message:
+      "Just tell me whether assigning zero is legal Python. Don't tell me if it solves it.",
+    selection: { source: "draft", text: "largest = 0", line: 2 },
+  });
+  assert.equal(last(s).reply?.kind, "answer");
+  assert.equal(last(s).reply?.cases.length, 0);
+  assert.equal(last(s).reply?.assessment, null);
+  assert.equal(
+    /-8|-3|negative|first number/.test(last(s).reply!.text),
+    false,
+    "C01: the syntax-only answer carries no counterexample or strategy",
+  );
+  assert.equal(last(s).selection?.line, 2);
+  s = await act(a, s, "ask", {
+    message:
+      "Okay, now I think it works on every list because bigger numbers replace it.",
+  });
+  assert.equal(last(s).reply?.kind, "predict");
+  const shown = last(s).reply!.cases;
+  assert.ok(
+    shown.length >= 1 &&
+      shown.every(
+        (c) =>
+          c.outcome === "hidden" && c.returned === null && c.expected === null,
+      ),
+    "a prediction shows inputs only",
+  );
+  const failingInput = shown[shown.length - 1]!.input;
+  assert.match(failingInput, /-/);
+  s = await act(a, s, "ask", { message: "it returns 0 for that one" });
+  const revealed = last(s).reply!.cases.find((c) => c.input === failingInput)!;
+  assert.equal(revealed.returned, "0");
+  assert.equal(revealed.outcome, "mismatch");
+  assert.equal(
+    /nums\[0\]|first number|None/.test(last(s).reply!.text),
+    false,
+    "C08: the repair is left to the student",
+  );
+  // C07: "why did that happen" is grounded in the case just shown, also after a refresh.
+  s = await getSession(a, s.id);
+  s = await act(a, s, "ask", { message: "why did that happen?" });
+  assert.ok(last(s).reply!.text.includes(failingInput));
+  const payload = tutorPayloads[tutorPayloads.length - 1];
+  assert.ok(
+    payload.conversation.some((t: any) =>
+      t.cases_shown.some(
+        (c: any) => c.input === failingInput && c.returned === "0",
+      ),
+    ),
+  );
+  const repaired = zero.replace("largest = 0", "largest = nums[0]");
+  s = await act(a, s, "check", { draft: repaired });
+  assert.equal(last(s).reply?.assessment?.verdict, "solved");
+  assert.equal(last(s).reply?.assessment?.basis, "executed");
+  assert.equal(s.stage, "solved");
+  assert.equal(
+    tutorPayloads[tutorPayloads.length - 1].conversation.some(
+      (t: any) => t.about_an_earlier_draft,
+    ),
+    true,
+    "earlier turns are marked as about an earlier draft",
+  );
+  // The other student, same code, asks what the variable is for.
+  const b = await learner();
+  let t = await ready(
+    b,
+    (await startSession(b, { problemId: "greatest-in-list" })).id,
+  );
+  t = await act(b, t, "explain", {
+    draft: zero,
+    selection: { source: "draft", text: "largest", line: 2 },
+  });
+  assert.equal(last(t).reply?.kind, "explain");
+  assert.equal(last(t).reply?.cases.length, 0);
+
+  // C03: "stuck" then "idk what you mean" gets a different, more concrete intervention.
+  const c = await learner();
+  let u = await open(c, "boundary");
+  u = await act(c, u, "ask", { message: "stuck" });
+  const firstHelp = last(u).reply!.text;
+  u = await act(c, u, "ask", { message: "idk what you mean" });
+  assert.notEqual(last(u).reply!.text, firstHelp);
+  assert.match(last(u).reply!.text, /smaller/);
+  // C05: a narrow question about the signature is answered from the draft itself.
+  u = await act(c, u, "ask", {
+    draft: "def first_last(values):\n    pass\n",
+    message: "Just tell me whether my function accepts one argument, a list",
+  });
+  assert.match(last(u).reply!.text, /1 parameter/);
+  assert.equal(last(u).reply?.kind, "answer");
+  // C10: a language question is answered for the stated language; nothing is executed for C++.
+  const d = await learner();
+  let v = await open(d, "division");
+  assert.equal(v.plan.language, "text");
+  v = await act(d, v, "ask", {
+    message: "what does integer division do here?",
+  });
+  assert.match(last(v).reply!.text, /C\+\+/);
+  assert.equal(last(v).reply?.cases.length, 0);
+  v = await act(d, v, "run", { draft: "int a = 7;", input: "" });
+  assert.equal(
+    last(v).reply?.run?.status,
+    "syntax",
+    "C++ text is never reported as an executed C++ result",
+  );
+}
+
+async function evidence() {
+  const a = await learner(),
+    boundary = exercise("boundary");
+  let s = await open(a, "boundary");
+  // D03/B12: right outputs, wrong growth. Run and Check say different things.
+  s = await act(a, s, "run", {
+    draft: boundary.drafts.linear!,
+    input: "first_last([1, 3, 3, 3, 9], 3)",
+  });
+  assert.equal(last(s).reply?.kind, "run");
+  assert.equal(last(s).reply?.run?.returned, "(1, 3)");
+  assert.equal(
+    last(s).reply?.assessment,
+    null,
+    "a run reports behaviour, not a judgement",
+  );
+  s = await act(a, s, "check");
+  const judged = last(s).reply!.assessment!;
+  assert.deepEqual(
+    [
+      judged.output,
+      judged.constraints,
+      judged.constraintsBasis,
+      judged.verdict,
+    ],
+    ["passed", "not_met", "measured", "not_yet"],
+  );
+  assert.equal(s.stage, "working");
+  // C11/G05: a model that rejects a valid alternative, or accepts a wrong one, is overruled by the run.
+  handlers.tutor = () => ({
+    ...scriptedTutor({
+      student: { request: "check" },
+      plan: {},
+      evidence: {
+        code_was_run: true,
+        cases_run: 1,
+        cases_passed: 0,
+        failing_cases: [{ id: "c1" }],
+      },
+    }),
+    text: "This does not follow the expected solution.",
+    show_cases: [],
+  });
+  s = await act(a, s, "check", { draft: boundary.drafts.bisect! });
+  assert.equal(last(s).reply?.basis, "evidence");
+  assert.equal(last(s).reply?.assessment?.output, "passed");
+  assert.notEqual(
+    last(s).reply?.assessment?.verdict,
+    "not_yet",
+    "a valid method is not rejected for differing from the reference",
+  );
+  handlers.tutor = () => ({
+    ...scriptedTutor({
+      student: { request: "check" },
+      plan: {},
+      evidence: { code_was_run: true, cases_run: 3, cases_passed: 3 },
+    }),
+  });
+  s = await act(a, s, "check", { draft: boundary.drafts.midpoint! });
+  handlers.tutor = undefined;
+  assert.equal(s.stage, "working", "a wrong solution is never accepted");
+  assert.equal(last(s).reply?.assessment?.output, "failed");
+  assert.equal(last(s).reply?.cases[0]?.outcome, "mismatch");
+  s = await act(a, s, "check", { draft: boundary.drafts.syntaxError! });
+  assert.match(last(s).reply!.text, /does not parse/);
+  s = await act(a, s, "check", { draft: boundary.drafts.twoSearches! });
+  assert.equal(s.stage, "solved");
+
+  // D09/D10: print versus return, a runaway loop, an exception, and recovery of the runner.
+  const b = await learner();
+  let t = await open(b, "debug");
+  t = await act(b, t, "run", {
+    draft: "def last_negative(values):\n    print(3)\n",
+    input: "last_negative([3, -1, 4, -2])",
+  });
+  assert.deepEqual(
+    [last(t).reply!.run!.returned, last(t).reply!.run!.printed],
+    ["None", "3\n"],
+  );
+  t = await act(b, t, "run", {
+    draft: "def last_negative(values):\n    while True:\n        pass\n",
+    input: "last_negative([1])",
+  });
+  assert.equal(last(t).reply?.run?.status, "stopped");
+  t = await act(b, t, "run", {
+    draft: "def last_negative(values):\n    return values[10]\n",
+    input: "last_negative([1])",
+  });
+  assert.equal(last(t).reply?.run?.status, "error");
+  assert.equal(last(t).reply?.run?.line, 2);
+  t = await act(b, t, "run", {
+    draft: exercise("debug").drafts.fixed!,
+    input: "last_negative([3, -1, 4, -2])",
+  });
+  assert.equal(last(t).reply?.run?.returned, "3");
+  assert.ok(
+    last(t).reply!.run!.trace.length > 0,
+    "a trace of the student's own run is available",
+  );
+  t = await act(b, t, "check", { draft: exercise("debug").drafts.fragment! });
+  assert.equal(last(t).reply?.assessment?.verdict ?? "none", "none");
+  assert.match(last(t).reply!.text, /Nothing could be run|error before/);
+}
+
+async function followUps() {
+  const a = await learner(),
+    boundary = exercise("boundary");
+  let s = await open(a, "boundary");
+  await assert.rejects(startFollowUp(a, s.id), is409);
+  s = await act(a, s, "check", { draft: boundary.drafts.midpoint! });
+  s = await act(a, s, "check", { draft: boundary.drafts.twoSearches! });
+  assert.equal(s.followUp.status, "available");
+  // E02: a defective proposal is repaired once; only a validated prompt reaches the student.
+  let proposals = 0;
+  handlers.follow = () =>
+    ++proposals === 1 ? FOLLOW_UPS.giveaway : FOLLOW_UPS.good;
+  await freeBudget(a);
+  let f = await startFollowUp(a, s.id);
+  handlers.follow = undefined;
+  assert.equal(proposals, 2);
+  assert.equal(f.kind, "followup");
+  assert.equal(f.problem.title, "Smallest machine setting that passes");
+  assert.equal(f.plan.status, "ready");
+  // E03: nothing names the connection, the skill or the earlier mistake.
+  for (const re of [
+    /boundary/i,
+    /continuing past/i,
+    /candidate/,
+    /(earlier|previous|last) (problem|task|mistake)/i,
+    /shortcut/i,
+    /hi = mid/,
+  ])
+    assert.equal(
+      re.test(wire(f)),
+      false,
+      `the new problem's payload does not contain ${re}`,
+    );
+  assert.equal(
+    (await startFollowUp(a, s.id)).id,
+    f.id,
+    "an unattempted new problem is resumed, not replaced",
+  );
+  let record = GetLearningRecordResponse.parse(await learningRecord(a));
+  assert.equal(
+    JSON.stringify(record).includes("continuing past a match"),
+    false,
+    "the record holds back what the new problem is for until its first attempt",
+  );
+  // E06: a failed hint request is not help; the retried one is.
+  handlers.tutor = () =>
+    Response.json({ error: { message: "Upstream error" } }, { status: 502 });
+  const hintId = randomUUID();
+  f = await act(a, f, "ask", {
+    message: "can I have a hint about where to start? (in words)",
+    turnId: hintId,
+  });
+  assert.equal(last(f).status, "retryable");
+  handlers.tutor = undefined;
+  // E04: the first answer is on record before it is evaluated, as unaided.
+  const firstDraft = FOLLOW_UPS.good.variant.shortcut_code;
+  let seenBeforeReply: any = null;
+  handlers.tutor = async (data) => {
+    seenBeforeReply = (
+      await pool.query("SELECT state FROM tutor_sessions WHERE id=$1", [f.id])
+    ).rows[0].state.attempts;
+    return scriptedTutor(data);
+  };
+  f = await act(a, f, "check", { draft: firstDraft });
+  handlers.tutor = undefined;
+  assert.equal(
+    seenBeforeReply.length,
+    1,
+    "the attempt was saved before the tutor evaluated it",
+  );
+  assert.deepEqual(seenBeforeReply[0].helpBefore, []);
+  assert.equal(last(f).reply?.assessment?.output, "failed");
+  f = await act(a, f, "ask", {
+    message: "can I have a hint about where to start? (in words)",
+    turnId: hintId,
+  });
+  assert.equal(
+    f.turns.filter((t) => t.id === hintId).length,
+    1,
+    "the retry is the same turn",
+  );
+  assert.equal(f.turns.find((t) => t.id === hintId)!.status, "delivered");
+  f = await act(a, f, "check", { draft: FOLLOW_UPS.good.plan.reference });
+  assert.equal(f.stage, "solved");
+  record = GetLearningRecordResponse.parse(await learningRecord(a));
+  const entry = record.entries.find((e) => e.sessionId === f.id)!;
+  assert.equal(entry.firstAttempt?.unaided, true);
+  assert.match(
+    entry.observation ?? "",
+    /before any help from this app: it matched \d of 6 checked inputs/,
+  );
+  assert.ok(
+    entry.notes.some((n) =>
+      /Help shown after the first attempt: a hint/.test(n),
+    ),
+    "later help is recorded separately from the first attempt",
+  );
+  assert.ok(
+    entry.notes.some((n) => /Reached an accepted solution later/.test(n)),
+  );
+  // E08: after a failed first attempt and help, another fresh item starts with its own first attempt.
+  await freeBudget(a);
+  handlers.follow = () => ({
+    variant: {
+      ...FOLLOW_UPS.good.variant,
+      title: "Lowest dial position",
+      prompt: FOLLOW_UPS.good.variant.prompt
+        .replace(/machine/g, "radio")
+        .replace(/setting/g, "dial position"),
+    },
+    plan: { ...FOLLOW_UPS.good.plan, title: "Lowest dial position" },
+  });
+  const again = await startFollowUp(a, f.id);
+  handlers.follow = undefined;
+  assert.notEqual(again.id, f.id);
+  assert.equal(again.firstAttemptRecorded, false);
+  assert.equal((await getSession(a, f.id)).firstAttemptRecorded, true);
+  // E05: correct by a route that avoids the target idea is recorded as correct, with nothing concluded about the idea.
+  handlers.tutor = (data) => ({ ...scriptedTutor(data), idea: "bypassed" });
+  const bypass = await act(a, again, "check", {
+    draft: FOLLOW_UPS.good.plan.oracle,
+  });
+  handlers.tutor = undefined;
+  const bypassEntry = (await learningRecord(a)).entries.find(
+    (e) => e.sessionId === again.id,
+  )!;
+  assert.equal(last(bypass).reply?.assessment?.output, "passed");
+  assert.match(bypassEntry.observation ?? "", /does not call for/);
+  // Both proposals defective: nothing is shown and the reason is given.
+  const b = await learner();
+  let t = await open(b, "boundary");
+  t = await act(b, t, "check", { draft: boundary.drafts.twoSearches! });
+  handlers.follow = () => FOLLOW_UPS.contradictory;
+  await freeBudget(b);
+  t = await startFollowUp(b, t.id);
+  handlers.follow = undefined;
+  assert.equal(t.kind, "original");
+  assert.equal(t.followUp.status, "unavailable");
+  assert.match(t.followUp.note, /did not pass its checks/);
+  // E07: a disputed record is rechecked by running the saved work, and one encounter makes no pattern.
+  const disputed = await disputeRecord(
+    b,
+    t.id,
+    "I think my first answer was right.",
+  );
+  assert.ok(
+    disputed.entries
+      .find((e) => e.sessionId === t.id)!
+      .notes.some((n) => /Rechecked on .*matched 10 of 10/.test(n)),
+  );
+  assert.equal(disputed.patterns.length, 0);
+}
+
+async function reliability() {
+  const a = await learner(),
+    boundary = exercise("boundary");
+  let s = await open(a, "boundary");
+  // F01: provider throttling, timeout-like transport failure and the application cap are told apart.
+  handlers.tutor = () =>
+    Response.json(
+      {
+        error: {
+          message: "Temporarily throttled by provider",
+          metadata: { provider_name: "Fixture" },
+        },
+      },
+      { status: 429, headers: { "Retry-After": "30" } },
+    );
+  s = await act(a, s, "ask", {
+    draft: boundary.drafts.midpoint!,
+    message: "is my loop condition right?",
+  });
+  assert.equal(last(s).status, "retryable");
+  assert.equal(last(s).retryAfter, "30");
+  assert.match(last(s).notice ?? "", /provider is limiting/);
+  assert.equal(s.draft, boundary.drafts.midpoint);
+  handlers.tutor = () => {
+    throw new TypeError("fetch failed");
+  };
+  s = await act(a, s, "ask", { message: "what should I look at?" });
+  assert.match(last(s).notice ?? "", /could not be reached/);
+  handlers.tutor = undefined;
+  await freeBudget(a);
+  s = await act(a, s, "ask", { message: "what is a list?", keepBudget: true });
+  s = await act(a, s, "ask", {
+    message: "what is an index?",
+    keepBudget: true,
+  });
+  s = await act(a, s, "ask", {
+    message: "what does occurrence mean?",
+    keepBudget: true,
+  });
+  assert.equal(last(s).status, "retryable");
+  assert.match(last(s).notice ?? "", /request limit/);
+  assert.ok(Number(last(s).retryAfter) > 0, "the app cap gives a retry time");
+  // A check under the same cap still reports what running the code showed.
+  s = await act(a, s, "check", { keepBudget: true });
+  assert.equal(last(s).status, "delivered");
+  assert.equal(last(s).reply?.basis, "evidence");
+  // F02: malformed, blank and schema-valid-but-unusable replies never reach the student; retries are bounded.
+  const retryId = randomUUID();
+  handlers.tutor = () => "this is not json";
+  s = await act(a, s, "ask", {
+    message: "tell me about my loop",
+    turnId: retryId,
+  });
+  assert.equal(last(s).status, "retryable");
+  handlers.tutor = () => ({});
+  s = await act(a, s, "ask", {
+    message: "tell me about my loop",
+    turnId: retryId,
+  });
+  handlers.tutor = () => ({
+    ...scriptedTutor({ student: {}, plan: {} }),
+    move: "answer",
+    text: "",
+  });
+  s = await act(a, s, "ask", {
+    message: "tell me about my loop",
+    turnId: retryId,
+  });
+  assert.equal(
+    last(s).status,
+    "failed",
+    "after three tries the turn stops offering retry",
+  );
+  handlers.tutor = undefined;
+  s = await act(a, s, "ask", {
+    message: "tell me about my loop",
+    turnId: retryId,
+  });
+  assert.equal(s.turns.filter((t) => t.id === retryId).length, 1);
+  assert.equal(last(s).status, "failed");
+  assert.equal(
+    s.turns.every((t) => t.status !== "delivered" || t.reply),
+    true,
+  );
+
+  // F04: two tabs. The second tab's stale write is refused, and a late reply about older code is not a verdict on newer code.
+  const b = await learner();
+  let t = await open(b, "boundary");
+  const tabB = t;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  handlers.tutor = async (data) => {
+    await gate;
+    return scriptedTutor(data);
+  };
+  await freeBudget(b);
+  const slowCheck = submitTurn(b, t.id, {
+    turnId: randomUUID(),
+    revision: t.revision,
+    draft: boundary.drafts.twoSearches!,
+    action: "check",
+    message: "",
+    selection: null,
+    input: "",
+    stepIndex: null,
+  });
+  await pause(1500);
+  t = await getSession(b, t.id);
+  assert.equal(last(t).status, "pending");
+  await assert.rejects(
+    act(b, tabB, "run", { draft: "tab b text", input: "" }),
+    is409,
+  );
+  await assert.rejects(
+    act(b, t, "ask", { message: "another question while one is pending" }),
+    is409,
+  );
+  t = await saveDraft(b, t.id, boundary.drafts.midpoint!, t.revision);
+  release();
+  t = await slowCheck;
+  handlers.tutor = undefined;
+  assert.equal(last(t).fromEarlierDraft, true);
+  assert.equal(
+    t.stage,
+    "working",
+    "a reply about the earlier draft does not mark the newer draft solved",
+  );
+  assert.equal(t.draft, boundary.drafts.midpoint);
+
+  // F05: another account cannot read the session, its drafts or its plan.
+  const c = await learner();
+  await assert.rejects(
+    getSession(c, t.id),
+    (e: unknown) => e instanceof AppError && e.status === 404,
+  );
+  await assert.rejects(
+    turnDraft(c, t.id, last(t).id),
+    (e: unknown) => e instanceof AppError && e.status === 404,
+  );
+  assert.equal((await learningRecord(c)).entries.length, 0);
+  const before = calls.plan;
+  await open(c, "boundary");
+  assert.equal(
+    calls.plan - before,
+    1,
+    "a private plan is not shared between accounts",
+  );
+
+  // F06: a turn and a plan interrupted by a restart become retryable, and the draft is kept.
+  await pool.query(
+    "UPDATE tutor_turns SET status='pending',reply=NULL,evidence=$2 WHERE session_id=$1 AND id=$3",
+    [
+      t.id,
+      JSON.stringify({
+        tries: 1,
+        startedAt: new Date(Date.now() - 600_000).toISOString(),
+      }),
+      last(t).id,
+    ],
+  );
+  t = await getSession(b, t.id);
+  assert.equal(last(t).status, "retryable");
+  assert.match(last(t).notice ?? "", /interrupted/);
+  t = await act(b, t, "check", { turnId: last(t).id });
+  assert.equal(last(t).status, "delivered");
+  await pool.query(
+    "UPDATE tutor_plans SET status='preparing',started_at=now()-interval '1 hour' WHERE owner_id=$1",
+    [b],
+  );
+  t = await getSession(b, t.id);
+  assert.deepEqual([t.plan.status, t.plan.retryable], ["failed", true]);
+  await freeBudget(b);
+  t = await ready(b, (await retryPlan(b, t.id)).id);
+  assert.equal(t.plan.status, "ready");
+  // A failed preparation is explicit and retryable; the editor and runner keep working meanwhile.
+  const d = await learner();
+  handlers.plan = () =>
+    Response.json({ error: { message: "Upstream error" } }, { status: 502 });
+  let u = await ready(
+    d,
+    (
+      await startSession(d, {
+        submissionId: (await confirmSubmission(d, exercise("merge").text)).id,
+      })
+    ).id,
+  );
+  handlers.plan = undefined;
+  assert.deepEqual([u.plan.status, u.plan.retryable], ["failed", true]);
+  u = await act(d, u, "run", {
+    draft: exercise("merge").drafts.pairwise!,
+    input: "merge3([1], [0], [2])",
+  });
+  assert.equal(last(u).reply?.run?.returned, "[0, 1, 2]");
+  await freeBudget(d);
+  u = await ready(d, (await retryPlan(d, u.id)).id);
+  assert.equal(u.plan.status, "ready");
+}
+
+async function legacy() {
+  // F07: a session written by the earlier build loads, is shown honestly, and can continue.
+  const a = await learner(),
+    id = randomUUID(),
+    text = exercise("vowels").text;
+  const old = {
+    pack: null,
+    reference: { status: "ready", note: "" },
+    reveals: { steps: 2, why: [1], full: false, concept: true },
+    help: ["concept", "step", "feedback"],
+    attempts: [
+      {
+        revision: 1,
+        result: "contradicted",
+        helpBefore: ["concept"],
+        assistedBefore: true,
+      },
+    ],
+    observation: null,
+    followUp: {
+      status: "none",
+      target: null,
+      taskId: null,
+      note: "",
+      generated: null,
+    },
+    prior: {
+      solutionSeen: false,
+      earlierAttempts: 0,
+      parentSteps: 0,
+      earlierHelp: [],
+    },
+    clarified: false,
+  };
+  await pool.query(
+    `INSERT INTO tutor_sessions(id,owner_id,kind,attempt,mode,stage,problem_text,draft,revision,state) VALUES($1,$2,'original',1,'steps','working',$3,'count = 0',1,$4)`,
+    [id, a, text, JSON.stringify(old)],
+  );
+  await pool.query(
+    `INSERT INTO tutor_turns(id,session_id,owner_id,seq,revision,kind,status,request,reply,completed_at) VALUES
+    ('old-1',$1,$2,1,1,'reveal','delivered',$3,$4,now()),('old-2',$1,$2,2,1,'ask','unavailable',$5,$6,now()),('old-3',$1,$2,3,1,'ask','stale',$5,NULL,now())`,
+    [
+      id,
+      a,
+      JSON.stringify({ help: "step" }),
+      JSON.stringify({
+        action: "reveal_step",
+        text: "Step 1",
+        scope: null,
+        assessment: "not_assessed",
+        basis: "reviewed",
+        steps: [{ index: 1, show: "Start a counter.", code: "count = 0" }],
+      }),
+      JSON.stringify({ message: "is this right?", help: null }),
+      JSON.stringify({ notice: "The tutor couldn't finish answering." }),
+    ],
+  );
+  await freeBudget(a);
+  let s = await ready(a, id);
+  StartTutorSessionResponse.parse(s);
+  assert.equal(s.legacy, true);
+  assert.equal(s.draft, "count = 0");
+  assert.deepEqual(
+    s.turns.map((t) => t.status),
+    ["delivered", "failed", "superseded"],
+  );
+  assert.equal(s.turns[0]!.reply?.kind, "legacy");
+  assert.equal(s.turns[0]!.reply?.steps[0]?.action, "Start a counter.");
+  assert.equal(
+    s.plan.status,
+    "ready",
+    "an older session gets a plan the first time it is opened",
+  );
+  const record = await learningRecord(a);
+  assert.ok(
+    record.entries[0]!.notes.some((n) => /earlier version of this app/.test(n)),
+  );
+  assert.deepEqual(record.entries[0]!.help, [
+    "a concept explanation",
+    "a worked step",
+  ]);
+  s = await act(a, s, "check", { draft: exercise("vowels").drafts.lowerOnly! });
+  assert.equal(last(s).reply?.assessment?.output, "failed");
+  assert.equal(last(s).reply?.cases[0]?.input, 'count_vowels("Echo")');
+}
+
+async function withoutModel() {
+  // No provider key: nothing is invented. Reviewed plans, running code and executed checks still work.
+  const key = process.env.OPENROUTER_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
+  try {
+    const a = await learner();
+    let s = await ready(
+      a,
+      (await startSession(a, { problemId: "greatest-in-list" })).id,
+    );
+    assert.equal(s.runtime.ai, false);
+    assert.equal(s.plan.status, "ready");
+    s = await act(a, s, "check", {
+      draft:
+        "def greatest(nums):\n    best = 0\n    for n in nums:\n        if n > best:\n            best = n\n    return best\n",
+    });
+    assert.equal(last(s).reply?.basis, "evidence");
+    assert.equal(last(s).reply?.assessment?.verdict, "none");
+    assert.equal(last(s).reply?.cases[0]?.outcome, "mismatch");
+    s = await act(a, s, "ask", { message: "is this right?" });
+    assert.equal(last(s).status, "failed");
+    assert.match(last(s).notice ?? "", /not configured/);
+    s = await act(a, s, "step");
+    assert.equal(s.steps.shown.length, 1);
+    const b = await learner();
+    const unseen = await ready(
+      b,
+      (
+        await startSession(b, {
+          submissionId: (await confirmSubmission(b, exercise("campus").text))
+            .id,
+        })
+      ).id,
+    );
+    assert.deepEqual(
+      [unseen.plan.status, unseen.plan.retryable],
+      ["failed", false],
+    );
+    assert.match(unseen.plan.note, /not configured/);
+  } finally {
+    process.env.OPENROUTER_API_KEY = key;
+  }
+}
+
+async function cleanup() {
+  globalThis.fetch = nativeFetch;
+  for (const owner of learners) {
+    await pool.query("DELETE FROM tutor_turns WHERE owner_id=$1", [owner]);
+    await pool.query("DELETE FROM tutor_sessions WHERE owner_id=$1", [owner]);
+    await pool.query("DELETE FROM tutor_plans WHERE owner_id=$1", [owner]);
+    await pool.query("DELETE FROM inference_requests WHERE author_id=$1", [
+      owner,
+    ]);
+    await pool.query("DELETE FROM submissions WHERE owner_id=$1", [owner]);
+    await pool.query("DELETE FROM learners WHERE id=$1", [owner]);
+  }
+}
+
+async function main() {
+  installProvider();
+  const groups: [string, () => Promise<void>][] = [
+    ["intake and preparation", intake],
+    ["workspace actions", actions],
+    ["conversations", conversations],
+    ["evidence and assessment", evidence],
+    ["independent practice and record", followUps],
+    ["reliability and privacy", reliability],
+    ["older sessions", legacy],
+    ["no model configured", withoutModel],
+  ];
+  const only = process.env.ONLY;
+  try {
+    for (const [name, group] of groups) {
+      if (only && !name.includes(only)) continue;
+      const began = Date.now();
+      await group();
+      console.log(`ok: ${name} (${Math.round((Date.now() - began) / 1000)} s)`);
+    }
+  } finally {
+    await cleanup();
+  }
+  console.log(
+    `tutor service checks passed (scripted model, real runner; ${calls.plan} plan, ${calls.tutor} tutor and ${calls.follow} follow-up provider calls)`,
+  );
+}
+main().then(
+  () => process.exit(0),
+  (e) => {
+    console.error(e);
+    process.exit(1);
+  },
+);

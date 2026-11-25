@@ -1,5 +1,7 @@
 // Scripted provider for the local UI harness. Replies are authored fixtures chosen by
 // prompt type; this is a simulation of the provider, never live inference.
+import { scriptedFollowUp, scriptedPlan, scriptedTutor } from "../fixtures/scripted-model";
+
 const MODEL = "harness-fixture:free";
 export const FIXTURE_MODEL = MODEL;
 
@@ -12,24 +14,8 @@ const solution = (problem: string) => VOWELS.test(problem)
   : { title: "Unclear problem", subject: "programming", tags: [], assumptions: [], steps: [], final_answer: "", uncertainty: true,
     uncertainty_reason: "The problem does not say which result is wanted for the case it leaves open, so it cannot be solved as written." };
 
-function tutorTurn(data: any) {
-  const attempt = String(data.learner_attempt ?? ""), message = String(data.learner_message ?? "");
-  const base = { evidence_quote: "", evidence_reason: "", reasoning_target: "treating upper and lower case alike", target_evidence: "not_assessed", solved: false };
-  if (data.narrow_request) return { ...base, action: "check_move", reply: "Yes. A string can be tested with the in operator against another string.", assessment: "not_assessed" };
-  if (/explain|what is|why/i.test(message) || data.requested_help === "concept") return { ...base, action: "explain_concept", assessment: "not_assessed",
-    reply: "Text comparison is exact: \"A\" and \"a\" are different characters. Example from a different task: when checking a yes/no reply, \"Y\" and \"y\" only match if you treat them alike on purpose." };
-  const quote = attempt.split("\n").find(l => /lower\(\)|AEIOU/.test(l));
-  if (quote && /return/.test(attempt)) return { ...base, action: "verdict", assessment: "supported", evidence_quote: quote.trim(), target_evidence: "demonstrated", solved: true,
-    reply: "That works: each character is tested once, and both upper and lower case vowels are counted." };
-  const partial = attempt.split("\n").find(l => /in ['"]aeiou['"]/.test(l));
-  if (partial) return { ...base, action: "test_method", assessment: "contradicted", evidence_quote: partial.trim(), target_evidence: "not_demonstrated",
-    reply: "So your method adds one whenever the character is in \"aeiou\". Trace it on the word \"Echo\": what count does it give?" };
-  return { ...base, action: "clarify", assessment: "not_assessed", reply: "Would you like me to look at your whole attempt, or at one line of it?" };
-}
-const variant = { title: "Tag check", prompt: "A photo app stores tags typed by different people. Write or describe a function that reports whether a given tag appears in a list of tags, where \"Beach\" and \"beach\" must count as the same tag. Say why your function gives the same result however the tags were typed.",
-  shared_decision: "treating upper and lower case alike before comparing", surface_difference: "membership in a list of words instead of counting characters", solution: "Lower-case the wanted tag and each stored tag before comparing them.",
-  assumptions: ["Tags contain only letters."], check_input: "tag = beach, tags = [Sun, Beach]", check_output: "True", shortcut: "compare the text exactly as typed",
-  shortcut_input: "tag = BEACH, tags = [beach]", shortcut_output: "False", shortcut_correct_output: "True", acceptable_alternative: "Upper-case both sides instead." };
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const failedOnce = new Set<string>();
 
 export function installFixtureProvider() {
   const native = globalThis.fetch;
@@ -45,9 +31,24 @@ export function installFixtureProvider() {
     if (system.startsWith("Transcribe")) output = { problem_text: "Write a function count_vowels(word) that returns how many vowels the word contains.\nCount a letter if it is one of a, e, i, o, u.\nExample:\nfor ch in word:\nif ch >= \"a\":\n        print(ch)",
       ambiguities: ["The indentation of the example's second line was hard to read."], needs_confirmation: true };
     else if (system.startsWith("You draft worked solutions")) output = solution(String(data.confirmed_problem));
-    else if (system.startsWith("You write one turn")) output = tutorTurn(data);
-    else if (system.startsWith("You propose one follow-up")) output = variant;
-    else if (system.startsWith("You solve a practice problem")) output = { outputs: ["True", "True"] };
+    else if (system.startsWith("You prepare a private teaching plan")) {
+      const problem = String(data.confirmed_problem);
+      if (/\(slow plan\)/.test(problem)) await pause(8000);
+      output = scriptedPlan(problem);
+      if (!output) return Response.json({ error: { message: "The scripted provider has no plan for this problem" } }, { status: 500 });
+    }
+    else if (system.startsWith("You write one turn for a tutor")) {
+      // Markers in the student's message select scripted provider behaviour for failure and recovery replays.
+      const message = String(data.student?.message ?? "");
+      if (/\(slow\)/.test(message)) await pause(6000);
+      if (/\(fail once\)/.test(message) && !failedOnce.has(message)) {
+        failedOnce.add(message);
+        return Response.json({ error: { message: "Upstream error" } }, { status: 502 });
+      }
+      if (/\(invalid\)/.test(message)) output = { move: "assess", text: "Your function returns (9, 9) for that list.", verdict: "solved" };
+      else output = scriptedTutor(data);
+    }
+    else if (system.startsWith("You propose one follow-up")) output = scriptedFollowUp(data);
     else if (system.startsWith("You review a learner")) {
       // The explanation text selects the scripted reviewer behaviour for the legacy review screen.
       const text = String(data.learner_explanation);
