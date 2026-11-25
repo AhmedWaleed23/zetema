@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { pool } from "@workspace/db";
+import { seedExamples } from "../src/lib/seed";
 import {
   StartTutorSessionResponse,
   GetLearningRecordResponse,
 } from "@workspace/api-zod";
 import { AppError } from "../src/lib/openrouter";
 import { confirmSubmission } from "../src/lib/problem-service";
-import { planKey, storeSharedPlan } from "../src/lib/tutor/plan";
+import { getPlan, planKey, storeSharedPlan, waitForPlan } from "../src/lib/tutor/plan";
 import { REVIEWED_PLANS } from "../src/lib/tutor/reviewed";
 import {
   startSession,
@@ -239,7 +240,7 @@ async function intake() {
   );
   assert.equal(corrected.problem.version, 2);
   assert.equal(corrected.plan.title, exercise("pairs").plan.title);
-  await pause(3500);
+  await waitForPlan(await getPlan(c, planKey(exercise("staircase").text)), 60_000);
   handlers.plan = undefined;
   const settled = await getSession(c, v1.id);
   assert.equal(
@@ -288,6 +289,32 @@ async function intake() {
     5,
     "the clarified version is checked on its own cases",
   );
+}
+
+async function recoverLimitedPlan() {
+  const owner = await learner();
+  const ex = exercise("boundary");
+  handlers.plan = () => ({ ...ex.plan, reference: "def first_last(:", oracle: "" });
+  let s: Session;
+  try {
+    s = await open(owner, "boundary");
+  } finally {
+    handlers.plan = undefined;
+  }
+  assert.equal(s.plan.status, "limited");
+  assert.equal(s.plan.canCheck, false);
+  assert.equal(s.plan.retryable, true);
+  s = await saveDraft(owner, s.id, "# my work", s.revision);
+  await freeBudget(owner);
+  const callsBefore = calls.plan;
+  await Promise.all([retryPlan(owner, s.id), retryPlan(owner, s.id)]);
+  s = await ready(owner, s.id);
+  assert.equal(s.plan.status, "ready");
+  assert.ok(s.plan.canCheck);
+  assert.equal(s.draft, "# my work");
+  assert.equal(calls.plan, callsBefore + 1, "two retry clicks share one preparation");
+  await retryPlan(owner, s.id);
+  assert.equal(calls.plan, callsBefore + 1, "a checked plan is retained");
 }
 
 async function actions() {
@@ -423,6 +450,12 @@ async function conversations() {
   );
   const failingInput = shown[shown.length - 1]!.input;
   assert.match(failingInput, /-/);
+  s = await act(a, s, "ask", {
+    message: "Before I predict, is this line valid Python? Only check the syntax.",
+    selection: { source: "draft", text: "largest = 0", line: 2 },
+  });
+  assert.equal(last(s).reply?.kind, "answer");
+  assert.equal(last(s).reply?.cases.length, 0, "a side question must leave the prediction hidden");
   s = await act(a, s, "ask", { message: "it returns 0 for that one" });
   const revealed = last(s).reply!.cases.find((c) => c.input === failingInput)!;
   assert.equal(revealed.returned, "0");
@@ -453,8 +486,8 @@ async function conversations() {
     tutorPayloads[tutorPayloads.length - 1].conversation.some(
       (t: any) => t.about_an_earlier_draft,
     ),
-    true,
-    "earlier turns are marked as about an earlier draft",
+    false,
+    "checking repaired code excludes the earlier draft's verdict",
   );
   // The other student, same code, asks what the variable is for.
   const b = await learner();
@@ -1106,6 +1139,7 @@ async function main() {
   installProvider();
   const groups: [string, () => Promise<void>][] = [
     ["intake and preparation", intake],
+    ["retry a limited plan", recoverLimitedPlan],
     ["workspace actions", actions],
     ["conversations", conversations],
     ["evidence and assessment", evidence],
@@ -1116,6 +1150,7 @@ async function main() {
   ];
   const only = process.env.ONLY;
   try {
+    await seedExamples();
     for (const [name, group] of groups) {
       if (only && !name.includes(only)) continue;
       const began = Date.now();

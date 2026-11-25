@@ -1,6 +1,6 @@
 # Tutor redesign: what was built and what was verified
 
-Status: **scripted checks passed, live trial pending.** No provider key exists on the build machine, so no request reached a real model. Every model reply in the evidence below came from a scripted stand-in; every code result came from a real execution in the new runner.
+The initial build used a scripted provider and a real Python runner. On November 25, a separate local trial exercised the ordinary web pages against real OpenRouter inference. One complete browser journey passed. Another exercise failed at follow-up generation.
 
 Branch `feat/tutor-redesign`, started from `390cb2d` on `adaptive-tutor-build`.
 
@@ -63,7 +63,21 @@ On Replit the app runs through the managed workflows with real Clerk and App Sto
 pnpm --filter @workspace/api-server run verify-live-tutor
 ```
 
-It runs G01, G04 and part of G05 on an unseen run-length-encoding problem: plan, novice question, syntax-only question, flawed attempt, hint without code, a correct solution unlike the obvious reference, and a generated follow-up. It prints the server-side `inference_requests` rows (model, status, usage) and the full transcript. Expected: plan `ready` with at least 3 checked cases, the syntax answer without a counterexample, the flawed attempt not accepted with a real mismatch shown, the correct one accepted. It exits with `BLOCKED` when the provider is missing or scripted (confirmed here).
+This command tests one service-level journey. It exits unsuccessfully if the plan lacks three checked inputs, the alternative solution is rejected, the follow-up cannot be checked, or the first unaided submission is missing from the practice record. It also requires successful model requests for preparation, tutoring and follow-up generation. The follow-up submission deliberately reuses the original answer to test recordkeeping. Browser behavior, transfer quality and help quality require separate inspection.
+
+## Live trial on November 25
+
+The trial used synthetic assignments, an isolated database and the local sign-in harness. The named free Nvidia endpoint supplied model replies. The default free router and a separate free Gemma endpoint returned upstream throttling during preparation. The trial left production settings alone.
+
+| Exercise | What the student experienced |
+| --- | --- |
+| Longest increasing stretch | Initially the model flattened its Python and the app could verify zero cases. After the source-format change the same problem had eight checked inputs. The tutor defined “contiguous” on an empty draft, answered a syntax-only question, showed a mismatch on the flawed attempt and accepted a different correct solution on all eight inputs. |
+| Mobile follow-up | The learner received a decreasing-rainfall exercise. An independently written first answer was accepted. Refreshing the workspace and opening My practice showed that the first submission preceded any help. The variant changed the comparison but retained a similar problem structure, so this is a modest transfer test. |
+| Run-length encoding | The live service prepared seven checked cases, answered the novice and syntax questions, identified the missing final group, gave a no-code hint and accepted the alternative solution. Generation failed to deliver a checked follow-up. The recorded rejection included a variant that the original solution still solved. The strengthened test exited unsuccessfully. |
+| Minimum rate before a deadline | The browser imported a real text PDF. Before the correction the tutor repeated the syntax answer after the student changed the question. On replay it answered the boundary question and the revised schema allowed preparation to finish with six checked inputs. |
+| Validate a dependency order | Syntax-only help worked. An early hint supplied much of the repair. A subsequent generated plan showed “ready” with just one checked case. Breadth of test coverage and the size of a useful hint still need review. |
+
+A controlled regression fed both versions of the service checker the same incorrect rejection. The original exited successfully and the revised checker failed on the verdict. The scripted browser also exercised a different correct solution to a binary-search exercise and a saved mobile first attempt. None of these synthetic sessions measures student learning or verifies production registration.
 
 ## Measurements (scripted model, amd64 emulation on Apple Silicon)
 
@@ -126,7 +140,7 @@ Evidence types: **exec** real code execution; **svc** service test with scripted
 | F10                | pass             | ui                                                                                                                                                               |
 | F11                | pass             | log inspection: stage, classification, timings, case counts; no student text                                                                                     |
 | F12                | pass             | clean clone in a fresh container reached the pages, a plan and a real run; production builds pass and the built API ran the runner                               |
-| G01 to G05         | blocked          | no provider key                                                                                                                                                  |
+| G01 to G05         | mixed            | The live-trial section records the completed browser journey, repeat trials, grading evidence and follow-up failure. |
 
 Counts: 58 pass, 4 partial, 2 not run, 7 blocked, 0 fail, out of 71. Passes that rest on scripted model replies or on a simulation are marked as such in the table.
 
@@ -140,7 +154,7 @@ Old cases 01 to 21 from PR #3: the mode cases are replaced by B03, B04, B06 and 
 - **Technique changed on the student's response:** after "stuck" then "idk what you mean" the reply moved to a smaller concrete task. Scripted only.
 - **Same reasoning, new setting:** after the boundary problem, a monotone pass/fail problem opened with no named connection, and the first attempt was recorded before feedback. The problem text is an authored fixture; the validation that admitted it is real.
 
-Weakest interaction: everything that depends on the model's judgement (choosing the move, wording a diagnosis, judging prose) has only been seen with scripted replies. The request cap makes the first minute after upload feel stuck.
+The live trial found variation in how much help the model gave, how thoroughly it checked an assignment and whether it produced a suitable follow-up. The request cap can also interrupt a quick exchange after upload.
 
 ## Known limits
 

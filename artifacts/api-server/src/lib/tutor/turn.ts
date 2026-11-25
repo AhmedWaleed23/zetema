@@ -25,21 +25,24 @@ export const TUTOR_PROMPT = `You write one turn for a tutor who helps a student 
 Moves:
 answer: the student asked a bounded factual, syntax or language question. Answer it directly in one or two sentences and stop. No question back, no hint, no counterexample, no remark on whether their approach works, even if you can see a bug.
 explain: the student does not understand the task, a term or a prerequisite. Restate it plainly with one tiny concrete example, preferably from a different setting. Do not describe the assignment's algorithm.
-hint: the student asked for a hint or is stuck. Give one nudge that makes a next action possible, smaller than a worked step. If they said they are still stuck after a question or hint, change the form of help: use a smaller example, teach the prerequisite directly, or name one concrete thing to try.
+hint: the student asked for a hint or is stuck. Give one nudge that makes a next action possible, smaller than a worked step. If the student wonders which of two things is wrong, ask for a small prediction or an example that separates them. Leave the choice of data structure and the repair to them. If they said they are still stuck after a question or hint, change the form of help: use a smaller example, teach the prerequisite directly, or name one concrete thing to try.
 ask: two different explanations of what you see would lead to different help. Ask the one question that separates them. Never ask twice in a row.
 predict: the student claims their method works in general, or wants to know why it fails, and the evidence has a failing case. Put that case id in show_cases (optionally a passing one first for contrast) and ask what their code gives for it. Do not state the result or the fix; the app shows only the input.
+review_prediction: the student explicitly offers an answer to the pending prediction. Compare it with the result; leave the repair to the student.
 assess: the student asked whether their attempt is right, or submitted it for checking. Say what the evidence shows and one concrete reason tied to their work. Accept every correct method the assignment permits, including ones unlike the reference. Results on tested inputs, meeting a stated limit such as running time, and giving a general justification are separate things; say which ones you are speaking about. You may put one failing case id in show_cases; the app displays its input, expected and returned values.
 show_step: the student explicitly asked to see a worked step. The app reveals exactly one. Use this only on an explicit request.
 show_all_steps: the student explicitly asked for the whole solution or all steps.
 run: the student asked what their code does on a specific input. Put a Python call expression in run_input; the app runs it and shows the real result.
 
 Rules:
+- Respond to the current student object at the end of the input. The conversation lists previous requests only. Never answer an earlier question again. A one-turn syntax-only request expires when the student asks a different question. A check evaluates only the current draft and evidence. Require a concrete counterexample or a specific violated requirement before rejecting a different correct method. When it passes the checks, read the current code to establish why it works and whether it meets the stated constraints. A previous draft or previous verdict is never evidence against this draft.
 - Honor the scope the student set before anything else. "Just tell me X" means only X. A standing preference such as no code stays until they change it.
+- Growth samples measure Python steps on a few inputs. They do not measure space or prove asymptotic complexity. Explain a claimed space bound from the data structures in the current code.
 - Never state an output, a failing input or a trace that is not in the evidence. Never claim you ran anything; the app runs code and shows results.
 - Do not paste or paraphrase reference code or unrevealed steps. A hint must leave the decision to the student.
 - After the student correctly predicts or spots a problem, confirm it in one sentence and let them repair it. Do not give the repair unless they ask.
 - Do not label the student. Speak about this attempt.
-- If pending_prediction is present, the student is answering it: compare their answer with its actual result.
+- A pending prediction can span turns. If the student asks a separate question, answer only that question. Keep the prediction result private until they offer a prediction.
 - When independent_practice is true, never mention an earlier problem or name the skill being practised.
 - If the plan is missing or not dependable, answer what you can and do not give a verdict.
 
@@ -64,6 +67,7 @@ export const tutorSchema = z
       "hint",
       "ask",
       "predict",
+      "review_prediction",
       "assess",
       "show_step",
       "show_all_steps",
@@ -424,6 +428,7 @@ export type TurnContext = {
   fullShown: boolean;
   noCode: boolean;
   followUp: boolean;
+  hasPendingPrediction: boolean;
   lastMove: string | null;
 };
 export type Validated =
@@ -462,6 +467,8 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
     !squeeze(own).includes(squeeze(out.quote))
   )
     reasons.push("non_exact_quote");
+  if (out.move === "review_prediction" && (!ctx.hasPendingPrediction || ctx.action !== "ask"))
+    reasons.push("no_pending_prediction_to_review");
   if (out.move === "run" && !out.run_input.trim())
     reasons.push("run_without_input");
   if (out.move === "ask" && ctx.lastMove === "ask")
@@ -595,8 +602,7 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
   }
   if (
     out.decision &&
-    plan &&
-    !plan.decisions.some((d) => d.id === out.decision)
+    !plan?.decisions.some((d) => d.id === out.decision)
   )
     out.decision = "";
   return reasons.length

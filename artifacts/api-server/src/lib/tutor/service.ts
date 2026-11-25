@@ -22,6 +22,7 @@ import {
   getPlan,
   planKey,
   planStalled,
+  hasUnusableChecks,
   waitForPlan,
   timeBound,
 } from "./plan";
@@ -419,10 +420,12 @@ function planView(planRow: PlanRow | null, state: State) {
       question: plan.ambiguity.question,
       note: `One thing in the problem is open: ${plan.ambiguity.why} You can keep working and ask about terms; attempts are not marked until it is settled.`,
     };
+  const retryable = !!planRow.owner_id && aiAvailable() && hasUnusableChecks(planRow);
   if (!check.referenceOk)
     return {
       ...ready,
       status: "limited" as const,
+      retryable,
       stepsAvailable: false,
       note: "The tutor's own solution did not pass its checks, so it is not used: worked steps are unavailable and attempts are not marked right or wrong. Questions, explanations and running your code still work.",
     };
@@ -430,6 +433,7 @@ function planView(planRow: PlanRow | null, state: State) {
     return {
       ...ready,
       status: "limited" as const,
+      retryable,
       note: "No independently checked test inputs are available for this problem, so attempts are discussed but not marked right or wrong.",
     };
   return {
@@ -1176,6 +1180,7 @@ const HELP_FOR: Record<string, string | null> = {
   hint: "hint",
   ask: null,
   predict: "counterexample",
+  review_prediction: "feedback",
   assess: "feedback",
 };
 const KIND_FOR: Record<string, Reply["kind"]> = {
@@ -1184,6 +1189,7 @@ const KIND_FOR: Record<string, Reply["kind"]> = {
   hint: "hint",
   ask: "question",
   predict: "predict",
+  review_prediction: "answer",
   assess: "assess",
 };
 
@@ -1215,7 +1221,12 @@ async function modelAction(
   const lastModel = (history as TurnRow[]).find(
     (t) => t.reply?.basis === "model",
   );
+  const pending =
+    state.pending && state.pending.revision === s.revision
+      ? state.pending
+      : null;
   const ctx: TurnContext = {
+    hasPendingPrediction: !!pending,
     plan,
     check,
     dependable: dependable(plan, check, state),
@@ -1234,10 +1245,6 @@ async function modelAction(
         ? "ask"
         : (lastModel?.reply?.kind ?? null),
   };
-  const pending =
-    state.pending && state.pending.revision === s.revision
-      ? state.pending
-      : null;
   const diagnostics: Record<string, unknown> = {
     planWaitMs: runBegan - waitBegan,
     runnerMs,
@@ -1348,25 +1355,17 @@ async function modelAction(
           concept: plan.concept,
           footholds: plan.footholds,
           decisions: plan.decisions,
-          alternatives: plan.alternatives,
-          private_reference: plan.reference,
-          private_steps: plan.steps.map((st) => ({
-            action: st.action,
-            code: st.code,
-            why: st.why,
-          })),
+          ...(action === "check" ? {
+            alternatives: plan.alternatives,
+            private_reference: plan.reference,
+          } : {}),
         }
       : {
           status:
             planRow?.status === "failed" ? "preparation_failed" : "not_ready",
         },
-    student: {
-      request: action,
-      message: request.message ?? "",
-      selection: request.selection ?? null,
-      draft: request.draft,
-    },
     conversation: (history as TurnRow[])
+      .filter((t) => action !== "check" || t.request?.draft === request.draft)
       .reverse()
       .map((t) => ({
         student: t.request?.message || t.request?.action,
@@ -1404,6 +1403,12 @@ async function modelAction(
         }))
       : null,
     independent_practice: row.kind === "followup",
+    student: {
+      request: action,
+      message: request.message ?? "",
+      selection: request.selection ?? null,
+      draft: request.draft,
+    },
   };
   let requestId: string | undefined;
   const modelBegan = Date.now();
@@ -1452,7 +1457,8 @@ async function modelAction(
           turnId,
         };
       }
-      st.pending = null;
+      if (out.move === "review_prediction" && pending && st.pending?.turnId === pending.turnId)
+        st.pending = null;
     };
     if (out.move === "show_step" || out.move === "show_all_steps") {
       const copy = structuredClone(state);
@@ -1491,7 +1497,7 @@ async function modelAction(
             : ran.outcome,
       };
     }
-    const revealed = pending && out.move !== "predict" ? pending.cases : [];
+    const revealed = pending && out.move === "review_prediction" ? pending.cases : [];
     const reply: Reply = {
       kind: KIND_FOR[out.move]!,
       text: out.text,
@@ -1674,6 +1680,7 @@ export async function startFollowUp(owner: string, sessionId: string) {
         check: PlanCheck;
       } | null = null,
       defects: string[] = [],
+      failedExamples: { args: string; expected: string; note: string }[] = [],
       failure = "";
     for (let attempt = 0; attempt < 2 && !accepted; attempt++) {
       let requestId: string | undefined;
@@ -1696,6 +1703,7 @@ export async function startFollowUp(owner: string, sessionId: string) {
               upgrade(c).versions[0]!.text.slice(0, 80),
             ),
             rejected_because: defects,
+            previous_case_conflicts: failedExamples,
           },
           reviewModel(),
           undefined,
@@ -1708,6 +1716,8 @@ export async function startFollowUp(owner: string, sessionId: string) {
           decision,
         );
         defects = checked.defects;
+        failedExamples = (checked.check?.cases ?? []).filter((c) => c.status === "conflict")
+          .slice(0, 3).map(({ args, expected, note }) => ({ args, expected, note }));
         if (defects.length || !checked.check) {
           await failInference(
             requestId,

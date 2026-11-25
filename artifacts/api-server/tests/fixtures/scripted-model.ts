@@ -86,7 +86,7 @@ export function scriptedTutor(data: any) {
     ...over,
   });
 
-  if (data.pending_prediction && request === "ask") {
+  if (data.pending_prediction && request === "ask" && /^(?:it returns|it gives|i predict)\b/i.test(message.trim())) {
     const actual = String(
       data.pending_prediction[0]?.actually_returned ??
         data.pending_prediction[0]?.error ??
@@ -96,7 +96,7 @@ export function scriptedTutor(data: any) {
       actual &&
       message.replace(/\s+/g, "").includes(actual.replace(/\s+/g, ""));
     return reply({
-      move: "answer",
+      move: "review_prediction",
       scope: "your prediction",
       text: right
         ? "Yes, that is what your code gives there, and it is not what the assignment asks for. The repair is yours to make."

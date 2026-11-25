@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { checkPlan, type Plan } from "../src/lib/tutor/plan";
+import { checkPlan, planOutputSchema, type Plan } from "../src/lib/tutor/plan";
 import {
   gatherEvidence,
   validateTutor,
@@ -73,6 +73,23 @@ const out = (over: Partial<TutorOutput>): TutorOutput => ({
 });
 
 async function main() {
+  const example = exercise("boundary").plan;
+  const source = [
+    { indent: 0, text: "def f(x):" },
+    { indent: 1, text: "if x:" },
+    { indent: 2, text: "return 1" },
+    { indent: 1, text: "return 0" },
+  ];
+  const wire = {
+    ...example, reference: source, oracle: [],
+    steps: example.steps.map((step) => ({ ...step, code: source })),
+  };
+  const restored = planOutputSchema.parse(wire);
+  assert.equal(restored.reference, "def f(x):\n    if x:\n        return 1\n    return 0");
+  assert.equal(restored.oracle, "");
+  assert.equal(restored.steps[0]!.code, restored.reference);
+  assert.equal(planOutputSchema.safeParse({ ...wire, reference: [{ indent: 0, text: "a\nb" }] }).success, false);
+
   const checks = new Map<string, Awaited<ReturnType<typeof checkPlan>>>();
   for (const ex of EXERCISES) {
     const check = await checkPlan(ex.plan);
@@ -234,6 +251,7 @@ async function main() {
     noCode: false,
     followUp: false,
     lastMove: null,
+    hasPendingPrediction: false,
     ...over,
   });
   const reasons = (raw: unknown, c: TurnContext) => {
