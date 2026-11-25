@@ -12,6 +12,7 @@
     "verify-quotes": "esbuild tests/review-quotes.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-review-quotes.cjs && node /tmp/explainit-review-quotes.cjs",
     "verify-budget": "esbuild tests/inference-budget.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-budget.cjs && node /tmp/explainit-budget.cjs",
     "verify-community": "esbuild tests/community.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --outfile=generated-artifacts/community.cjs && node generated-artifacts/community.cjs",
+    "verify-runner": "esbuild tests/runner.ts --bundle --platform=node --format=cjs --external:pyodide --outfile=generated-artifacts/runner.cjs && node generated-artifacts/runner.cjs",
     "verify-tutor-rules": "esbuild tests/tutor-rules.ts --bundle --platform=node --format=cjs --outfile=/tmp/explainit-tutor-rules.cjs && node /tmp/explainit-tutor-rules.cjs",
     "verify-tutor": "esbuild tests/tutor-service.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --outfile=generated-artifacts/tutor-service.cjs && node generated-artifacts/tutor-service.cjs",
     "verify-review-recovery": "esbuild tests/review-recovery.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-review-recovery.cjs && node /tmp/explainit-review-recovery.cjs",
@@ -33,6 +34,7 @@
     "http-proxy-middleware": "^4.2.1",
     "pino": "^9.14.0",
     "pino-http": "^10.5.0",
+    "pyodide": "314.0.8",
     "sharp": "^0.35.5",
     "zod": "catalog:",
     "zod-to-json-schema": "^3.25.2"
