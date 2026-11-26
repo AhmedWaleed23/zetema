@@ -792,6 +792,44 @@ async function followUps() {
   assert.equal(disputed.patterns.length, 0);
 }
 
+async function skillTimeline() {
+  const a = await learner();
+  const boundary = exercise("boundary");
+  let s = await open(a, "boundary");
+  s = await act(a, s, "check", { draft: boundary.drafts.midpoint! });
+  s = await act(a, s, "check", { draft: boundary.drafts.twoSearches! });
+  await freeBudget(a);
+  let child = await startFollowUp(a, s.id);
+  const linked = (record: Awaited<ReturnType<typeof learningRecord>>) =>
+    record.patterns.some((p) => p.sessionIds.includes(s.id) && p.sessionIds.includes(child.id));
+  assert.equal(linked(await learningRecord(a)), false);
+  child = await act(a, child, "check", { draft: FOLLOW_UPS.good.plan.reference });
+  assert.equal(child.stage, "solved");
+  assert.equal(linked(await learningRecord(a)), true);
+  assert.equal(linked(await disputeRecord(a, s.id, "Please recheck the observation.")), false);
+}
+
+async function recurringHint() {
+  const owner = await learner();
+  const boundary = exercise("boundary");
+  const wrong = boundary.drafts.midpoint!;
+  let original = await open(owner, "boundary");
+  original = await act(owner, original, "check", { draft: wrong });
+  const next = await confirmSubmission(owner, boundary.text + " Use the function for a sorted list of sensor readings.");
+  await freeBudget(owner);
+  handlers.plan = () => boundary.plan;
+  let current: Session;
+  try {
+    current = await ready(owner, (await startSession(owner, { submissionId: next.id })).id);
+  } finally { handlers.plan = undefined; }
+  current = await act(owner, current, "check", { draft: wrong });
+  current = await act(owner, current, "hint");
+  assert.equal(tutorPayloads.at(-1).previously_observed_decision, boundary.plan.decisions[0]!.name);
+  await disputeRecord(owner, original.id, "This observation did not fit my approach.");
+  await act(owner, current, "hint");
+  assert.equal(tutorPayloads.at(-1).previously_observed_decision, undefined);
+}
+
 async function reliability() {
   const a = await learner(),
     boundary = exercise("boundary");
@@ -1146,6 +1184,8 @@ async function main() {
     ["evidence and assessment", evidence],
     ["independent practice and record", followUps],
     ["reliability and privacy", reliability],
+    ["skill timeline", skillTimeline],
+    ["recurring hint", recurringHint],
     ["older sessions", legacy],
     ["no model configured", withoutModel],
   ];

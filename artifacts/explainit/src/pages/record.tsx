@@ -35,7 +35,20 @@ export default function RecordPage() {
             {data.patterns.length > 0 && (
               <section aria-labelledby="patterns-h" className="border-t pt-4" data-testid="record-patterns">
                 <h2 id="patterns-h" className="text-sm font-semibold">Across several problems</h2>
-                <ul className="mt-1 space-y-1 text-sm">{data.patterns.map((p) => <li key={p.statement}>{p.statement} <span className="text-muted-foreground">Counted from the entries below.</span></li>)}</ul>
+                <div className="mt-3 space-y-3">{data.patterns.map((p) => (
+                  <details key={p.statement} className="rounded-xl border bg-card px-4 py-3">
+                    <summary className="cursor-pointer text-sm font-semibold">{p.statement}</summary>
+                    <ol className="mt-4 space-y-3 border-l-2 border-primary/30 pl-4">
+                      {data.entries.filter((e) => p.sessionIds.includes(e.sessionId)).slice().reverse().map((e) => (
+                        <li key={e.sessionId}>
+                          <p className="text-xs text-muted-foreground">{formatDate(e.startedAt)}</p>
+                          <Link href={"/practice/" + e.sessionId} className="text-sm font-semibold text-primary underline">{e.task}</Link>
+                          {e.firstAttempt && <p className="text-sm">First check {e.firstAttempt.unaided ? "before help" : "after help"} · {e.firstAttempt.result}</p>}
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                ))}</div>
               </section>
             )}
             <ul className="divide-y border-t">
