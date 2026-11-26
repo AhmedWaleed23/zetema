@@ -1,5 +1,7 @@
 # Build ExplainIt's adaptive programming tutor
 
+For the current implementation task, start with the [tutor redesign prompt and approved workspace design](CLAUDE-REDESIGN-PROMPT.md). This earlier brief documents the work that led to draft PR #3.
+
 ## Start here
 
 You are the implementation partner working with Waleed and his teammate in the private AhmedWaleed23/explainit repository. Build and verify the feature on the adaptive-tutor branch or a working branch based on it. Read [the acceptance cases](ACCEPTANCE-CASES.md) and [the research notes](RESEARCH-NOTES.md) before editing. This file is the implementation prompt. Work through the milestones below, including fixes and end-to-end checks. A plan alone is an intermediate result. Use the draft PR as the handoff back to the team. Leave deployment, merging and the Ghaia submission to the owners.

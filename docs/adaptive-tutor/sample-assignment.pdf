@@ -1,0 +1,32 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 1 /Kids [5 0 R] >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+4 0 obj
+<< /Length 1184 >>
+stream
+BT /F1 12 Tf 14 TL 72 720 Td (Problem set 4: searching and merging) Tj T* () Tj T* (1. values is a list of integers sorted in nondecreasing order.) Tj T* (Write pair_with_sum\(values, total\) that returns the zero-based) Tj T* (positions \(i, j\), with i < j, of two entries that add up to) Tj T* (total. You may not use the same position twice, but two) Tj T* (different positions may hold equal values. If several pairs) Tj T* (exist, return the one with the smallest i, and among those the) Tj T* (one with the largest j. Return \(-1, -1\) if there is no pair.) Tj T* (Your function must run in O\(n\) time.) Tj T* (Example: pair_with_sum\([1, 2, 4, 7], 6\) returns \(1, 2\).) Tj T* () Tj T* (2. Write merge3\(a, b, c\) that takes three lists of integers,) Tj T* (each already sorted in nondecreasing order, and returns one) Tj T* (nondecreasing list containing every entry of all three. Any of) Tj T* (the lists may be empty and they may have different lengths.) Tj T* (Do not call sort or sorted. Your function must run in O\(n\)) Tj T* (time, where n is the total number of entries.) Tj T* (Example: merge3\([1, 4], [2], [0, 3, 5]\) returns) Tj T* ([0, 1, 2, 3, 4, 5].) Tj T* ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 3 0 R >> >> >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000183 00000 n 
+0000001419 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1545
+%%EOF

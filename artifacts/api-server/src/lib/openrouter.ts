@@ -59,7 +59,7 @@ export function classifyProvider(status: number, body: any) {
   if (/response_format|structured.output|json.schema/i.test(message)) return "structured_output_incompatible";
   return status === 401 ? "credentials" : "provider_failure";
 }
-async function rawRequestStructured(prompt: string, data: unknown, model = reviewModel(), image?: Buffer, schema?: object) {
+async function rawRequestStructured(prompt: string, data: unknown, model = reviewModel(), image?: Buffer, schema?: object, maxTokens = 5000) {
   if (!process.env.OPENROUTER_API_KEY) throw new AppError(503, "Live AI unavailable: no provider key. Paid AI is disabled.", "configuration");
   if (Date.now() < quotaBlockedUntil) throw new AppError(503, "Confirmed daily free quota exhausted. No retry or alternate model was used.", "daily_free_quota");
   const entry = await checkFreeModel(model, !!image);
@@ -88,7 +88,7 @@ async function rawRequestStructured(prompt: string, data: unknown, model = revie
     signal: AbortSignal.timeout(45000),
     body: JSON.stringify({
       model,
-      max_tokens: 5000,
+      max_tokens: maxTokens,
       temperature: 0,
       // Strict price ceiling on every provider route; no model fallback list.
       provider: { max_price: { prompt: 0, completion: 0 }, allow_fallbacks: false, require_parameters:true },
@@ -136,8 +136,8 @@ async function rawRequestStructured(prompt: string, data: unknown, model = revie
   } : { cost: "unknown" };
   return { output, model:result.model as string, usage };
 }
-export async function requestStructured(prompt: string, data: unknown, model = reviewModel(), image?: Buffer, schema?: object) {
-  try { return await rawRequestStructured(prompt,data,model,image,schema); }
+export async function requestStructured(prompt: string, data: unknown, model = reviewModel(), image?: Buffer, schema?: object, maxTokens = 5000) {
+  try { return await rawRequestStructured(prompt,data,model,image,schema,maxTokens); }
   catch(e) {
     if (e instanceof AppError) throw e;
     const name = (e as Error).name;

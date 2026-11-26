@@ -1,5 +1,6 @@
 import { pool } from "@workspace/db";
 import { AppError } from "./openrouter";
+import { failureCategory } from "./failure-category";
 
 export async function visibleProblem(id: string, authorId?: string) {
   const { rows } = await pool.query("SELECT * FROM problems WHERE id=$1 AND (shared OR owner_id=$2)", [id, authorId ?? null]);
@@ -7,11 +8,13 @@ export async function visibleProblem(id: string, authorId?: string) {
   return rows[0];
 }
 export function presentExplanation(row: any) {
+  const failure = row.review ? null : row.failure ?? (row.state === "review_uncertain" ? {classification:"unknown",message:"Review unavailable. No completed assessment is recorded. Your draft remains saved."} : null);
   return {
     id: row.id, problemId: row.problem_id, problemTitle: row.problem_title,
     content: row.content, revision: row.revision,
     state: row.state === "review_uncertain" && !row.review ? "review_unavailable" : row.state, review: row.review ?? null,
-    failure: row.review ? null : row.failure ?? (row.state === "review_uncertain" ? {classification:"unknown",message:"Review unavailable. No completed assessment is recorded. Your draft remains saved."} : null),
+    // Only the classification, message, retry time and a coarse category leave the server; validation paths stay private.
+    failure: failure && {classification:failure.classification, message:failure.message, retryAfter:failure.retryAfter ?? null, category:failureCategory(failure.classification)},
     helpfulCount: row.helpful_count ?? 0, viewerHelpful:row.viewer_helpful ?? false,
     canVote:row.can_vote ?? false, underReview:row.under_review ?? false,
     authorName: row.author_name,

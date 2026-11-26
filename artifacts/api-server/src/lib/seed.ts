@@ -1,5 +1,8 @@
 import { pool } from "@workspace/db";
 import { textHash } from "./problem-service";
+import { REVIEWED_PROBLEMS, REVIEWED_PLANS } from "./tutor/reviewed";
+import { storeSharedPlan } from "./tutor/plan";
+import { logger } from "./logger";
 
 // Prepared demo content supplied by the owner, never represented as learner activity.
 const examples = [
@@ -46,8 +49,11 @@ const examples = [
   },
 ];
 export async function seedExamples() {
-  for (const example of examples) {
+  for (const example of [...examples, ...REVIEWED_PROBLEMS]) {
     await pool.query("INSERT INTO problems(id,data,shared,text_hash) VALUES($1,$2,true,$3) ON CONFLICT(id) DO UPDATE SET shared=true,text_hash=EXCLUDED.text_hash WHERE problems.owner_id IS NULL",
       [example.id, JSON.stringify({ ...example, checked: true }),textHash(example.text)]);
   }
+  // Reviewed plans are checked by running their code, which takes a few seconds, so startup does not wait for it.
+  void (async () => { for (const { text, plan } of REVIEWED_PLANS) await storeSharedPlan(text, plan); })()
+    .catch(error => logger.warn({ stage: "seed_plans", error: (error as Error).message }, "reviewed plans were not stored"));
 }
