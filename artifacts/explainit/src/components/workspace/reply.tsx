@@ -56,9 +56,13 @@ export function ReplyBody({ turn, onWhy }: { turn: TutorTurn; onWhy: (index: num
   const a = reply.assessment;
   return (
     <div className="space-y-2 text-[0.95rem] leading-relaxed">
-      {reply.kind !== "run" && reply.kind !== "steps" && reply.text && <p className="whitespace-pre-wrap" data-testid="reply-text">{reply.text}</p>}
+      {reply.basis === "prepared" && reply.notice ? (
+        <details className="ws-prepared"><summary>Read the prepared {turn.action === "hint" ? "hint" : "explanation"}</summary><p className="whitespace-pre-wrap" data-testid="reply-text">{reply.text}</p></details>
+      ) : reply.kind !== "run" && reply.kind !== "steps" && reply.text && <p className="whitespace-pre-wrap" data-testid="reply-text">{reply.text}</p>}
       {reply.kind === "run" && <p className="text-sm text-muted-foreground">{reply.text}</p>}
-      {reply.cases.map((c) => <CaseView key={c.id} c={c} />)}
+      {a && a.total > 0 && reply.cases.length > 0 ? (
+        <details className="ws-evidence"><summary>Checked {a.total} inputs · {a.passed} matched</summary>{reply.cases.map((c) => <CaseView key={c.id} c={c} />)}</details>
+      ) : reply.cases.map((c) => <CaseView key={c.id} c={c} />)}
       {reply.run && <RunView run={reply.run} />}
       {reply.steps.map((s) => (
         <div key={s.index} data-testid={`shown-step-${s.index}`}>

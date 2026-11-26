@@ -549,7 +549,7 @@ export default function WorkspacePage() {
           : "Show one step";
   const retryTurn = (t: TutorTurn) =>
     send({
-      turnId: t.id,
+      turnId: t.status === "delivered" ? undefined : t.id,
       action: t.action,
       message: t.message,
       selection: t.selection,
@@ -1554,6 +1554,9 @@ function TurnItem({
             </button>
           )}
           <ReplyBody turn={turn} onWhy={onWhy} />
+          {turn.reply.basis === "prepared" && turn.reply.notice && (turn.action === "explain" || turn.action === "hint") && !moved && (
+            <button type="button" className={`${quiet} mt-2 text-primary`} disabled={retryDisabled} onClick={onRetry}>Retry my question</button>
+          )}
         </article>
       )}
     </li>
