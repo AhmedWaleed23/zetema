@@ -58,3 +58,25 @@ export function failureText(f: { classification: string; message: string; retryA
 export function invalidateAll(qc: { invalidateQueries: (o: { queryKey: readonly unknown[] }) => unknown }, keys: ReadonlyArray<readonly unknown[]>) {
   keys.forEach((k) => qc.invalidateQueries({ queryKey: k }));
 }
+
+export type FailureView = { classification: string; message: string; retryAfter?: string | null; category?: string };
+
+export function errFailure(err: unknown, fallback: string): FailureView {
+  const d = err && typeof err === "object" && "data" in err && err.data && typeof err.data === "object" ? err.data as Record<string, unknown> : {};
+  return { classification: typeof d.classification === "string" ? d.classification : "unknown", message: errMessage(err, fallback),
+    category: typeof d.category === "string" ? d.category : "unknown" };
+}
+
+// What the learner is told when a legacy review did not produce feedback. Wording is tied to
+// the known category only; an unidentified cause is reported as unidentified.
+export function failureCopy(f: FailureView): { title: string; body: string } {
+  const wait = f.retryAfter && /^\d+$/.test(f.retryAfter) ? ` You can retry in about ${f.retryAfter} seconds.` : "";
+  switch (f.category) {
+    case "invalid_feedback": return { title: "The reviewer's feedback could not be used",
+      body: "The reviewer replied, but its feedback failed this app's checks, so it was discarded. This says nothing about whether your explanation is right. No score or approval was recorded." };
+    case "provider_limit": return { title: "The reviewer is temporarily limited", body: `The AI provider is limiting requests right now, so no review took place.${wait}` };
+    case "app_limit": return { title: "This app's review limit was reached", body: f.message };
+    case "provider_unavailable": return { title: "The reviewer could not be reached", body: "No review took place. This is a problem with the reviewer, not with your explanation." };
+    default: return { title: "Review unavailable", body: "No review took place, for a reason that was not identified." };
+  }
+}

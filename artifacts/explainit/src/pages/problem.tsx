@@ -6,7 +6,7 @@ import {
   saveDraft, reviewExplanation, publishExplanation, shareProblem, type Explanation, type ProblemDetail,
   getGetRewardsQueryKey, getGetLeaderboardQueryKey,
 } from "@workspace/api-client-react";
-import { AlertTriangle, ArrowLeft, BookOpen, Flag, Sigma, Globe2, HelpCircle, Loader2, Lock, Save, Send, ShieldCheck } from "lucide-react";
+import { ArrowLeft, BookOpen, Flag, Sigma, Globe2, HelpCircle, Loader2, Lock, PencilLine, Save, Send, ShieldCheck } from "lucide-react";
 import { CommunityExplanations, ReportDialog } from "@/components/community";
 import { PREFILL_KEY } from "@/pages/submit";
 import { SolutionView, CheckedBadge } from "@/components/solution-view";
@@ -16,7 +16,8 @@ import { EquationDialog } from "@/components/equation-dialog";
 import { insertEquation, type Selection } from "@/lib/equation-insert";
 import { StatePill } from "@/components/state-pill";
 import { useAiStatus } from "@/components/ai-status";
-import { errMessage, errStatus, failureText, formatDate, invalidateAll, stateMeta } from "@/lib/explain";
+import { errFailure, errMessage, errStatus, formatDate, invalidateAll, stateMeta, type FailureView } from "@/lib/explain";
+import { ReviewRecovery } from "@/components/review-recovery";
 
 const MAX = 12000;
 
@@ -27,7 +28,7 @@ export default function ProblemPage() {
   const [content, setContent] = useState("");
   const [savedContent, setSavedContent] = useState("");
   const [savedRevision, setSavedRevision] = useState(0);
-  const [notice, setNotice] = useState<{ tone: "warn" | "ok" | "err"; text: string; source?: "review" } | null>(null);
+  const [notice, setNotice] = useState<{ tone: "warn" | "ok" | "err"; text: string; source?: "review"; failure?: FailureView } | null>(null);
   const dirty = content !== savedContent;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -103,11 +104,8 @@ export default function ProblemPage() {
     onSuccess: (exp) => { applyDraft(exp); setNotice(null); },
     onError: (e) => {
       qc.invalidateQueries({ queryKey: key });
-      const message = errMessage(e, "Review unavailable. Your draft is saved.");
-      const invalidOutput = e && typeof e === "object" && "data" in e &&
-        e.data && typeof e.data === "object" && "classification" in e.data && e.data.classification === "invalid_output";
-      setNotice({ tone: "warn", source: "review", text: invalidOutput || /invalid feedback|non_exact_quote|unusable feedback/.test(message)
-        ? "The reviewer returned unusable feedback. Your draft is saved. Please try again." : message });
+      const failure = errFailure(e, "Review unavailable. Your draft is saved.");
+      setNotice({ tone: "warn", source: "review", text: failure.message, failure });
     },
   });
   const publish = useMutation({
@@ -137,8 +135,8 @@ export default function ProblemPage() {
   const busy = save.isPending || review.isPending || publish.isPending || share.isPending;
   const clarify = !!problem.uncertainty;
   const isPrivate = problem.shared === false;
-  const failure = !review.isPending && !dirty
-    ? notice?.source === "review" ? notice.text : draft?.state === "review_unavailable" ? failureText(draft.failure) : null
+  const failure: FailureView | null = !review.isPending && !dirty
+    ? draft?.state === "review_unavailable" && draft.failure ? draft.failure : notice?.source === "review" ? notice.failure ?? null : null
     : null;
   const aiOn = !!ai.data?.aiEnabled;
   const canReview = !clarify && !!draft && !dirty && !busy && aiOn && (draft.underReview || (draft.state !== "published" && draft.state !== "eligible")) && content.trim().length >= 20;
@@ -165,6 +163,7 @@ export default function ProblemPage() {
               className="mt-3 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Clarify and confirm a new version</button>}
           </div>
         )}
+        <p className="text-sm text-muted-foreground">This page shows the worked solution. <Link href={`/practice/problem/${problem.id}`} className="inline-flex items-center gap-1 font-semibold text-primary underline" data-testid="link-practice"><PencilLine className="h-3.5 w-3.5" aria-hidden />Practise this problem with the tutor instead</Link></p>
         {problem.isOwner && isPrivate && (
           <div className="flex flex-col gap-3 rounded-2xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between" data-testid="panel-share">
             <p className="text-sm"><span className="font-semibold">Only you can see this problem.</span> <span className="text-muted-foreground">Share it to let other learners explain it and read published explanations.</span></p>
@@ -247,7 +246,7 @@ export default function ProblemPage() {
                 <MathContent className="mt-2">{data.explanations.find(e => e.id === draft.id)?.content ?? ""}</MathContent>
               </details>
             )}
-            {failure && <p role="alert" data-testid="text-failure" className="mt-3 flex gap-2 rounded-xl border border-warn bg-warn-soft p-3 text-sm text-warn"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /><span>{failure}</span></p>}
+            {failure && <ReviewRecovery failure={failure} canRetry={canReview} retrying={review.isPending} onRetry={() => draft && review.mutate(draft.id)} />}
             {clarify && draft && <p className="mt-3 text-sm text-warn">Review and publishing are paused while this problem needs clarification.</p>}
             {draft?.state === "eligible" && isPrivate && !dirty && <p className="mt-3 rounded-xl border border-primary/25 bg-accent/60 p-3 text-sm text-accent-foreground" data-testid="text-share-first">Ready, but this problem is private. {problem.isOwner ? "Choose Share problem above first; then Publish becomes available." : "Publishing opens once the owner shares the problem."}</p>}
             {draft?.state === "published" && isPrivate && <p className="mt-3 text-sm text-muted-foreground">Published, but not visible to anyone else until you share the problem.</p>}

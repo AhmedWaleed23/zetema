@@ -25,6 +25,14 @@ The existing source editor has an Insert equation dialog using MathLive and an a
 - `pnpm --filter @workspace/api-server run verify-core` — policy and database checks. Creates isolated temporary verification records and cleans them up; never invokes live inference.
 - `pnpm --filter @workspace/api-server run verify-quotes` — deterministic LaTeX/Unicode/newline, quote-only repair, failure persistence and revision-race regressions. Uses an isolated fake provider, not live approval.
 - `pnpm --filter @workspace/api-server run verify-community` — image validation, privacy, concurrent votes/publications, XP caps/undo, reports and revision protections. Isolated policy fixtures are deleted; they are not live inference evidence.
+- `pnpm --filter @workspace/api-server run verify` — every routine API check in one command (the ones below, in order). Never calls a live provider.
+- `pnpm --filter @workspace/api-server run verify-runner` — real executions in the isolated Python runner: return versus print, errors with line numbers, runaway loops, output limits, refused imports and recovery after a killed run.
+- `pnpm --filter @workspace/api-server run verify-tutor-plans` — plan checking, run evidence, reply validation and follow-up validation on the authored exercises in `tests/fixtures/`, with real executions and hand-derived expectations.
+- `pnpm --filter @workspace/api-server run verify-tutor` — tutor service against the development database with a scripted model and the real runner: automatic preparation, versions, actions, conversations, assessment, independent practice, the record, failures, two tabs, isolation and sessions from the earlier build.
+- `pnpm --filter @workspace/api-server run verify-live-tutor` — explicit live check of one whole tutor journey on an unseen problem (about 8 free requests, paced to the 2-per-minute limit). Exits with BLOCKED when no authorized provider is configured; a scripted provider cannot satisfy it.
+- `pnpm --filter @workspace/api-server run verify-review-recovery` — fixture reproductions of unusable review feedback, a failed quote repair and a provider limit on the legacy review screen.
+- `pnpm --filter @workspace/api-server run e2e-server` with `pnpm --filter @workspace/explainit run e2e-web` — local UI harness only: the real pages and routes with a cookie identity instead of Clerk and in-memory image storage. `HARNESS_PROVIDER=fixture` adds a scripted provider. It refuses to start in production and is not part of the production build.
+- `pnpm --filter @workspace/explainit run verify-pdf-text` — PDF page text reconstruction keeps indentation levels and comparison operators and separates numbered exercises. PDF intake is browser-only (`pdfjs-dist`, loaded on demand): one PDF up to 10 MB and 30 pages; a page with selectable text is copied in without AI, and a scanned page is rendered to a PNG of at most 2000 px and sent through the existing private image route.
 - `pnpm --filter @workspace/api-server run verify-live` and `verify-live-photo` — explicit, bounded, free-only provider smoke checks; never run repeatedly against a failing/exhausted provider.
 - Replit Publish applies managed production schema changes. Never add startup-time DDL. Checked demo content is inserted idempotently on startup, including production.
 
@@ -33,6 +41,7 @@ The existing source editor has an Insert equation dialog using MathLive and an a
 - `artifacts/explainit` — React/Vite frontend, Clerk UI, and protected pages.
 - `artifacts/api-server/src/routes/explainit.ts` — authenticated API boundary.
 - `artifacts/api-server/src/lib/` — persistence, review policy, supplied prompts, provider calls, checked seeds.
+- `artifacts/api-server/src/lib/tutor/` — the practice tutor. `plan.ts` prepares and checks a private teaching plan per confirmed problem version; `runner.ts` runs Python in a separate permission-restricted Node process hosting Pyodide; `turn.ts` gathers run evidence and validates each model reply; `followup.ts` validates generated practice problems; `service.ts` holds sessions, turns, reveals and the practice record; `reviewed.ts` holds hand-written plans for two library problems. Responses never include the plan, unrevealed steps or what a new problem was chosen to exercise.
 - `lib/api-spec/openapi.yaml` — API source of truth.
 - `lib/db/src/schema/explainit.ts` — shared relational schema.
 - `attached_assets/ExplainIt_Build_Pack_1793820592669.md` — supplied scope, prompts, and demo fixtures.

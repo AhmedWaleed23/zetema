@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { MathContent } from "@/components/math-content";
 import { Link } from "wouter";
 import { useListProblems, getListProblemsQueryKey } from "@workspace/api-client-react";
-import { ArrowRight, Search, Users } from "lucide-react";
+import { ArrowRight, PencilLine, Search, Users } from "lucide-react";
 import { CheckedBadge } from "@/components/solution-view";
 import { AiStatusNote } from "@/components/ai-status";
 
@@ -28,8 +28,8 @@ export default function Explore() {
       <header className="rise grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
         <div>
           <p className="text-sm font-semibold uppercase tracking-wider text-primary">Explore</p>
-          <h1 className="font-display mt-1 text-4xl font-extrabold md:text-5xl">Pick a solution. Explain all of it.</h1>
-          <p className="mt-2 max-w-xl text-muted-foreground">Every problem below has a worked solution. Your job is the why: write the whole reasoning in your own words.</p>
+          <h1 className="font-display mt-1 text-4xl font-extrabold md:text-5xl">Pick a problem. Work on it your way.</h1>
+          <p className="mt-2 max-w-xl text-muted-foreground">Practise a problem with the tutor before seeing any answer, or open its worked solution and explain the whole reasoning in your own words.</p>
         </div>
         <AiStatusNote compact />
       </header>
@@ -75,8 +75,7 @@ export default function Explore() {
         <ul className="grid gap-4 md:grid-cols-2">
           {list.map((p, i) => (
             <li key={p.id} className="rise" style={{ animationDelay: `${i * 50}ms` }}>
-              <Link href={`/problems/${p.id}`} data-testid={`card-problem-${p.id}`}
-                className="group flex h-full flex-col rounded-3xl border bg-card p-5 transition-transform hover:-translate-y-0.5 hover:border-primary/40">
+              <article data-testid={`card-problem-${p.id}`} className="flex h-full flex-col rounded-3xl border bg-card p-5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold capitalize">{p.subject}</span>
                   <CheckedBadge checked={p.checked} />
@@ -84,11 +83,12 @@ export default function Explore() {
                 <h2 className="font-display mt-3 text-xl font-bold">{p.title}</h2>
                 <MathContent className="mt-1.5 line-clamp-2 text-sm text-muted-foreground">{p.text}</MathContent>
                 <div className="mt-3 flex flex-wrap gap-1">{p.tags.map((t) => <span key={t} className="text-xs text-primary">#{t}</span>)}</div>
-                <div className="mt-auto flex items-center justify-between pt-4 text-sm">
-                  <span className="flex items-center gap-1.5 text-muted-foreground"><Users className="h-4 w-4" aria-hidden />{p.publishedCount === 0 ? "No published explanations yet" : `${p.publishedCount} published`}</span>
-                  <span className="flex items-center gap-1 font-semibold text-primary">Explain it <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden /></span>
+                <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground"><Users className="h-4 w-4" aria-hidden />{p.publishedCount === 0 ? "No published explanations yet" : `${p.publishedCount} published`}</p>
+                <div className="mt-auto flex flex-wrap gap-2 pt-4 text-sm">
+                  <Link href={`/practice/problem/${p.id}`} data-testid={`link-practice-${p.id}`} className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground hover:opacity-90"><PencilLine className="h-4 w-4" aria-hidden />Practise first</Link>
+                  <Link href={`/problems/${p.id}`} data-testid={`link-explain-${p.id}`} className="inline-flex items-center gap-1 rounded-full border px-4 py-2 font-semibold text-primary hover:bg-accent">See the solution and explain it <ArrowRight className="h-4 w-4" aria-hidden /></Link>
                 </div>
-              </Link>
+              </article>
             </li>
           ))}
         </ul>

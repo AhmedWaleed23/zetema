@@ -8,6 +8,7 @@ import { publishableKeyFromHost } from "@clerk/shared/keys";
 import { CLERK_PROXY_PATH, clerkProxyMiddleware, getClerkProxyHost } from "./middlewares/clerkProxyMiddleware";
 import { AppError } from "./lib/openrouter";
 import { ZodError } from "zod";
+import { failureCategory } from "./lib/failure-category";
 
 const app: Express = express();
 
@@ -48,7 +49,7 @@ app.use((err: any, req: express.Request, res: express.Response, _next: express.N
   if (err instanceof AppError) {
     const retry = err.diagnostics.retryAfter;
     if (typeof retry === "string") res.setHeader("Retry-After",retry);
-    res.status(err.status).json({ error: err.message, classification:err.classification }); return;
+    res.status(err.status).json({ error: err.message, classification:err.classification, category:failureCategory(err.classification) }); return;
   }
   if (err instanceof ZodError || err?.name === "ZodError") {
     res.status(400).json({ error: "Invalid request data." }); return;

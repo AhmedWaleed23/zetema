@@ -8,12 +8,15 @@ import {
   RequestImageUploadBody,RequestImageUploadResponse,TranscribeImageResponse,ConfirmProblemBody,
   ConfirmProblemResponse,GenerateSolutionResponse,ShareProblemResponse,SetHelpfulBody,
   SetHelpfulResponse,ReportErrorBody,ReportErrorResponse,GetRewardsResponse,GetLeaderboardResponse,GetDiagnosticsResponse,
+  StartTutorSessionBody, SaveTutorDraftBody, SubmitTutorTurnBody, UpdateTutorProblemBody, DisputeLearningRecordBody,
+  StartTutorSessionResponse, GetLearningRecordResponse, GetTutorTurnDraftResponse,
 } from "@workspace/api-zod";
 import { AppError, aiAvailable } from "../lib/openrouter";
 import { visibleProblem, presentExplanation, presentPublicExplanation, saveExplanation } from "../lib/explanation-store";
 import { reviewExplanation, publishExplanation } from "../lib/review-service";
 import { reserveUpload,transcribe,confirmSubmission,generate,presentProblem } from "../lib/problem-service";
 import { activeSql,reportSql,helpful,report,rewards } from "../lib/community-service";
+import { startSession, getSession, saveDraft, retryPlan, updateProblem, submitTurn, turnDraft, startFollowUp, learningRecord, disputeRecord } from "../lib/tutor/service";
 
 const router = Router();
 function userId(req: Request) {
@@ -49,12 +52,15 @@ router.get("/problems", async (req, res): Promise<void> => {
     WHERE e.problem_id=p.id AND e.published IS NOT NULL AND NOT p.flagged
     AND (e.published->>'solutionVersion')::int=p.solution_version) AS published_count
     FROM problems p WHERE p.shared OR p.owner_id=$1 ORDER BY p.created_at DESC,p.id`,[userId(req)]);
+  // The list schema carries no steps or answers, so opening Explore never preloads a solution.
   res.json(ListProblemsResponse.parse(rows.map(p => presentProblem(p,userId(req),p.published_count))));
 });
 router.get("/problems/:id", async (req, res): Promise<void> => {
   const { id } = GetProblemParams.parse(req.params);
   const viewer = userId(req);
   const p = await visibleProblem(id,viewer);
+  // This response carries the worked solution; later practice on this problem records that it was seen.
+  await pool.query("INSERT INTO solution_exposures(owner_id,problem_id) VALUES($1,$2) ON CONFLICT DO NOTHING", [viewer, id]);
   const { rows: published } = await pool.query(`SELECT e.*, u.name AS author_name, p.data->>'title' AS problem_title,
     ${reportSql} under_review,
     (SELECT count(*)::int FROM helpful_votes v WHERE v.explanation_id=e.id AND v.revision=(e.published->>'revision')::int) helpful_count,
@@ -138,5 +144,45 @@ router.get("/diagnostics",async(req,res) => {
     sum((usage->>'reasoning_tokens')::bigint)::int "reasoningTokens"
     FROM inference_requests GROUP BY kind,model,status,classification ORDER BY kind,model,status,classification`);
   res.json(GetDiagnosticsResponse.parse({groups:rows,costNote:"App inference only, not Replit build or deployment usage. Costs not supplied by the provider are unknown, not zero."}));
+});
+// Tutor responses are parsed against the student-safe schema, which has no field for private evidence or unrevealed steps.
+const session = (value: unknown) => StartTutorSessionResponse.parse(value);
+router.post("/tutor/sessions", async (req, res) => {
+  const { mode: _ignored, ...input } = StartTutorSessionBody.strict().parse(req.body);
+  res.json(session(await startSession(userId(req), input)));
+});
+router.get("/tutor/sessions/:id", async (req, res) => {
+  res.json(session(await getSession(userId(req), String(req.params.id))));
+});
+router.put("/tutor/sessions/:id/draft", async (req, res) => {
+  const input = SaveTutorDraftBody.strict().parse(req.body);
+  res.json(session(await saveDraft(userId(req), String(req.params.id), input.draft, input.expectedRevision)));
+});
+router.post("/tutor/sessions/:id/prepare", async (req, res) => {
+  res.json(session(await retryPlan(userId(req), String(req.params.id))));
+});
+router.put("/tutor/sessions/:id/problem", async (req, res) => {
+  res.json(session(await updateProblem(userId(req), String(req.params.id), UpdateTutorProblemBody.strict().parse(req.body))));
+});
+router.post("/tutor/sessions/:id/turns", async (req, res) => {
+  // A page left open from the earlier build sends its old request shape; it is told to reload instead of guessing what it meant.
+  if (req.body && typeof req.body === "object" && !("action" in req.body)) throw new AppError(409, "This page is from an earlier version of practice. Reload it to continue; your work is saved.", "client_outdated");
+  const input = SubmitTutorTurnBody.strict().parse(req.body);
+  res.json(session(await submitTurn(userId(req), String(req.params.id), { ...input, message: input.message ?? "", selection: input.selection ?? null, input: input.input ?? "", stepIndex: input.stepIndex ?? null })));
+});
+router.get("/tutor/sessions/:id/turns/:turnId/draft", async (req, res) => {
+  res.json(GetTutorTurnDraftResponse.parse(await turnDraft(userId(req), String(req.params.id), String(req.params.turnId))));
+});
+router.all(["/tutor/sessions/:id/mode", "/tutor/sessions/:id/reveal"], () => {
+  throw new AppError(409, "This page is from an earlier version of practice. Reload it to continue; your work is saved.", "client_outdated");
+});
+router.post("/tutor/sessions/:id/follow-up", async (req, res) => {
+  res.json(session(await startFollowUp(userId(req), String(req.params.id))));
+});
+router.get("/tutor/record", async (req, res) => {
+  res.json(GetLearningRecordResponse.parse(await learningRecord(userId(req))));
+});
+router.post("/tutor/record/:id/dispute", async (req, res) => {
+  res.json(GetLearningRecordResponse.parse(await disputeRecord(userId(req), String(req.params.id), DisputeLearningRecordBody.strict().parse(req.body).note)));
 });
 export default router;
