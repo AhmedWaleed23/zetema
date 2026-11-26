@@ -4,7 +4,6 @@
  * Api
  * OpenAPI spec version: 0.1.0
  */
-import type { TutorStartInputMode } from './tutorStartInputMode';
 
 export interface TutorStartInput {
   /** @maxLength 100 */
@@ -13,5 +12,9 @@ export interface TutorStartInput {
   submissionId?: string;
   /** @maxLength 100 */
   restartOf?: string;
-  mode: TutorStartInputMode;
+  /**
+     * Sent by pages from the earlier build; ignored.
+     * @maxLength 20
+     */
+  mode?: string;
 }

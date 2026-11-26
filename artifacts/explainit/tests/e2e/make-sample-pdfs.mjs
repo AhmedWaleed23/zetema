@@ -41,6 +41,28 @@ const worksheet = [
     "2. Write a function that returns the greatest number in a", "nonempty list of integers. Read the values once.", "", "Worked answer to 2 (do not copy): start from the first value."],
 ];
 writeFileSync(path.join(out, "worksheet-text.pdf"), build(worksheet));
+// A shareable two-question handout for trying the workspace without personal course files.
+const assignment = [[
+  "Problem set 4: searching and merging", "",
+  "1. values is a list of integers sorted in nondecreasing order.",
+  "Write pair_with_sum(values, total) that returns the zero-based",
+  "positions (i, j), with i < j, of two entries that add up to",
+  "total. You may not use the same position twice, but two",
+  "different positions may hold equal values. If several pairs",
+  "exist, return the one with the smallest i, and among those the",
+  "one with the largest j. Return (-1, -1) if there is no pair.",
+  "Your function must run in O(n) time.",
+  "Example: pair_with_sum([1, 2, 4, 7], 6) returns (1, 2).", "",
+  "2. Write merge3(a, b, c) that takes three lists of integers,",
+  "each already sorted in nondecreasing order, and returns one",
+  "nondecreasing list containing every entry of all three. Any of",
+  "the lists may be empty and they may have different lengths.",
+  "Do not call sort or sorted. Your function must run in O(n)",
+  "time, where n is the total number of entries.",
+  "Example: merge3([1, 4], [2], [0, 3, 5]) returns",
+  "[0, 1, 2, 3, 4, 5].",
+]];
+writeFileSync(path.join(out, "sample-assignment.pdf"), build(assignment));
 writeFileSync(path.join(out, "too-many-pages.pdf"), build(Array.from({ length: 31 }, (_, i) => [`Page ${i + 1}`])));
 writeFileSync(path.join(out, "damaged.pdf"), Buffer.from("%PDF-1.4\nthis is not a readable document\n"));
 if (process.argv[3]) {

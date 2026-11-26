@@ -139,3 +139,19 @@ export const solutionExposures = pgTable("solution_exposures", {
   problemId:text("problem_id").notNull().references(() => problems.id),
   firstSeenAt:timestamp("first_seen_at", {withTimezone:true}).defaultNow().notNull(),
 }, t => [primaryKey({columns:[t.ownerId,t.problemId]})]);
+export const tutorPlans = pgTable("tutor_plans", {
+  id:text("id").primaryKey(),
+  // Null for a reviewed plan attached to a shared problem; otherwise private to its owner.
+  ownerId:text("owner_id").references(() => learners.id),
+  key:text("key").notNull(),
+  status:text("status").notNull(),
+  // Identifies the preparation run allowed to write its result, so a slow older run cannot overwrite a newer one.
+  job:text("job").notNull(),
+  plan:jsonb("plan"),
+  checks:jsonb("checks"),
+  failure:jsonb("failure"),
+  model:text("model"),
+  attempts:integer("attempts").default(1).notNull(),
+  startedAt:timestamp("started_at", {withTimezone:true}).defaultNow().notNull(),
+  completedAt:timestamp("completed_at", {withTimezone:true}),
+}, t => [unique("one_plan_per_owner_and_text").on(t.ownerId, t.key)]);

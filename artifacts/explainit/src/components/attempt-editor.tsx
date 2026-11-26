@@ -1,114 +1,208 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import {
+  forwardRef,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+} from "@codemirror/commands";
 import { python } from "@codemirror/lang-python";
 import { indentUnit, syntaxHighlighting } from "@codemirror/language";
-import { EditorState, Transaction } from "@codemirror/state";
-import { EditorView, keymap, placeholder } from "@codemirror/view";
+import { EditorSelection, EditorState, Transaction } from "@codemirror/state";
+import {
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  keymap,
+  lineNumbers,
+  placeholder,
+} from "@codemirror/view";
 import { classHighlighter } from "@lezer/highlight";
 
 const draftLimit = 12000;
-const prompt = "Write your attempt here...";
-const frame = "w-full rounded-2xl border bg-background text-[0.9rem] leading-relaxed focus-within:border-primary";
+const frame =
+  "attempt-frame w-full border-y bg-card text-[0.92rem] leading-relaxed focus-within:border-primary sm:rounded-xl sm:border";
 
-const pythonEditing = [
-  python(),
+export type EditorMark = { text: string; line: number };
+export type AttemptEditorHandle = {
+  goToLine: (line: number) => void;
+  focus: () => void;
+};
+
+const editing = [
   indentUnit.of("    "),
   EditorState.tabSize.of(4),
   syntaxHighlighting(classHighlighter),
   history(),
+  lineNumbers(),
+  highlightActiveLine(),
+  highlightActiveLineGutter(),
   keymap.of([indentWithTab, ...historyKeymap, ...defaultKeymap]),
   EditorView.lineWrapping,
-  placeholder(prompt),
   EditorView.theme({
-    "&": { minHeight: "21rem", maxHeight: "32rem", fontSize: "inherit" },
+    "&": {
+      minHeight: "14rem",
+      maxHeight: "min(60vh, 34rem)",
+      fontSize: "inherit",
+      backgroundColor: "transparent",
+    },
     "&.cm-focused": { outline: "none" },
-    ".cm-scroller": { overflow: "auto", fontFamily: "inherit", lineHeight: "inherit" },
-    ".cm-content": { padding: "1rem 0" },
-    ".cm-line": { padding: "0 1rem" },
+    ".cm-scroller": {
+      overflow: "auto",
+      fontFamily: "var(--font-mono)",
+      lineHeight: "1.65",
+    },
+    ".cm-content": { padding: "0.75rem 0", fontVariantLigatures: "none" },
+    ".cm-line": { padding: "0 0.9rem 0 0.6rem" },
+    ".cm-gutters": {
+      backgroundColor: "transparent",
+      border: "none",
+      color: "hsl(var(--muted-foreground))",
+    },
+    ".cm-lineNumbers .cm-gutterElement": {
+      padding: "0 0.5rem 0 0.9rem",
+      minWidth: "2.4rem",
+    },
+    ".cm-activeLine": { backgroundColor: "hsl(var(--accent) / 0.55)" },
+    ".cm-activeLineGutter": {
+      backgroundColor: "hsl(var(--accent) / 0.55)",
+      color: "hsl(var(--accent-foreground))",
+      fontWeight: "600",
+    },
+    ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
+      backgroundColor: "hsl(var(--primary) / 0.22) !important",
+    },
     ".cm-placeholder": { color: "hsl(var(--muted-foreground))" },
-    ".tok-keyword, .tok-operatorKeyword": { color: "hsl(var(--foreground))", fontWeight: "bold" },
+    ".tok-keyword, .tok-operatorKeyword": {
+      color: "hsl(var(--primary))",
+      fontWeight: "600",
+    },
     ".tok-string, .tok-number, .tok-bool": { color: "hsl(var(--success))" },
-    ".dark & .tok-string, .dark & .tok-number, .dark & .tok-bool": { color: "hsl(152 55% 65%)" },
-    ".tok-comment": { color: "hsl(var(--muted-foreground))", fontStyle: "italic" },
+    ".tok-comment": {
+      color: "hsl(var(--muted-foreground))",
+      fontStyle: "italic",
+    },
+    ".tok-operator, .tok-punctuation": { color: "hsl(var(--foreground))" },
   }),
 ];
 
-function PythonAttempt({ value, onChange, helpId }: {
-  value: string;
-  onChange: (value: string) => void;
-  helpId: string;
-}) {
+// The same editor serves Python and plain text or pseudocode; only the language support differs.
+// It reports the cursor line and any selected text so the tutor can be asked about exactly that.
+export const AttemptEditor = forwardRef<
+  AttemptEditorHandle,
+  {
+    value: string;
+    onChange: (value: string) => void;
+    python: boolean;
+    onMark: (mark: EditorMark | null) => void;
+  }
+>(function AttemptEditor({ value, onChange, python: isPython, onMark }, ref) {
   const host = useRef<HTMLDivElement>(null);
-  const editor = useRef<EditorView>(null);
+  const editor = useRef<EditorView | null>(null);
+  const helpId = useId();
+  const latest = useRef({ onChange, onMark });
+  latest.current = { onChange, onMark };
 
   useLayoutEffect(() => {
     const view = new EditorView({
       parent: host.current!,
-      extensions: [
-        pythonEditing,
-        EditorView.contentAttributes.of({
-          id: "attempt",
-          "aria-label": "Your attempt",
-          "aria-describedby": helpId,
-          "data-testid": "input-attempt",
-          spellcheck: "false",
-          autocapitalize: "off",
-          autocorrect: "off",
-        }),
-        EditorState.changeFilter.of((tr) => !tr.docChanged || tr.newDoc.length <= Math.max(draftLimit, tr.startState.doc.length)),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged && !update.transactions.some((tr) => tr.annotation(Transaction.addToHistory) === false)) {
-            onChange(update.state.doc.toString());
-          }
-        }),
-      ],
+      state: EditorState.create({
+        doc: editor.current?.state.doc.toString() ?? value,
+        extensions: [
+          editing,
+          isPython ? python() : [],
+          placeholder(
+            isPython
+              ? "Write your Python here."
+              : "Write your answer, reasoning or pseudocode here.",
+          ),
+          EditorView.contentAttributes.of({
+            id: "attempt",
+            "aria-label": "Your attempt",
+            "aria-describedby": helpId,
+            "data-testid": "input-attempt",
+            spellcheck: "false",
+            autocapitalize: "off",
+            autocorrect: "off",
+          }),
+          EditorState.changeFilter.of(
+            (tr) =>
+              !tr.docChanged ||
+              tr.newDoc.length <=
+                Math.max(draftLimit, tr.startState.doc.length),
+          ),
+          EditorView.updateListener.of((update) => {
+            if (
+              update.docChanged &&
+              !update.transactions.some(
+                (tr) => tr.annotation(Transaction.addToHistory) === false,
+              )
+            )
+              latest.current.onChange(update.state.doc.toString());
+            if (
+              update.selectionSet ||
+              update.docChanged ||
+              update.focusChanged
+            ) {
+              const range = update.state.selection.main,
+                line = update.state.doc.lineAt(range.from);
+              const text = range.empty
+                ? line.text.trim()
+                : update.state.sliceDoc(range.from, range.to).trim();
+              latest.current.onMark(
+                text ? { text: text.slice(0, 600), line: line.number } : null,
+              );
+            }
+          }),
+        ],
+      }),
     });
     editor.current = view;
-    return () => {
-      editor.current = null;
-      view.destroy();
-    };
-  }, [helpId, onChange]);
+    return () => view.destroy();
+  }, [isPython, helpId]);
 
   useLayoutEffect(() => {
     const view = editor.current!;
-    const doc = view.state.doc;
-    if (value === doc.toString()) return;
+    if (value === view.state.doc.toString()) return;
     view.dispatch({
-      changes: { from: 0, to: doc.length, insert: value },
+      changes: { from: 0, to: view.state.doc.length, insert: value },
       annotations: Transaction.addToHistory.of(false),
       filter: false,
     });
   }, [value]);
 
-  return <div ref={host} className={`${frame} overflow-hidden font-mono`} />;
-}
-
-export function AttemptEditor({ value, onChange, programming }: {
-  value: string;
-  onChange: (value: string) => void;
-  programming: boolean;
-}) {
-  const [pythonMode, setPythonMode] = useState(programming);
-  const helpId = useId();
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => editor.current?.focus(),
+      goToLine: (n) => {
+        const view = editor.current;
+        if (!view) return;
+        const line = view.state.doc.line(
+          Math.min(Math.max(n, 1), view.state.doc.lines),
+        );
+        view.dispatch({
+          selection: EditorSelection.cursor(line.from),
+          effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+        });
+        view.focus();
+      },
+    }),
+    [],
+  );
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={pythonMode} onChange={(event) => setPythonMode(event.target.checked)} />
-          Python editing
-        </label>
-        {pythonMode && <p id={helpId} className="text-xs text-muted-foreground">Tab indents. Shift+Tab outdents. Press Esc, then Tab to leave.</p>}
-      </div>
-      {pythonMode ? <PythonAttempt value={value} onChange={onChange} helpId={helpId} /> : (
-        <>
-          <label htmlFor="attempt" className="sr-only">Your attempt</label>
-          <textarea id="attempt" data-testid="input-attempt" value={value} maxLength={draftLimit} rows={12}
-            onChange={(event) => onChange(event.target.value)} placeholder={prompt}
-            className={`${frame} resize-y p-4 outline-none`} />
-        </>
-      )}
+      <div ref={host} className={frame} />
+      <p id={helpId} className="sr-only">
+        Tab indents and Shift+Tab outdents. Press Escape, then Tab, to move out
+        of the editor.
+      </p>
     </>
   );
-}
+});

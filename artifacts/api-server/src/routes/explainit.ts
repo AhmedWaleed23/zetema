@@ -8,15 +8,15 @@ import {
   RequestImageUploadBody,RequestImageUploadResponse,TranscribeImageResponse,ConfirmProblemBody,
   ConfirmProblemResponse,GenerateSolutionResponse,ShareProblemResponse,SetHelpfulBody,
   SetHelpfulResponse,ReportErrorBody,ReportErrorResponse,GetRewardsResponse,GetLeaderboardResponse,GetDiagnosticsResponse,
-  StartTutorSessionBody, SetTutorModeBody, SaveTutorDraftBody, SubmitTutorTurnBody, RevealTutorStepBody,
-  StartTutorSessionResponse, GetLearningRecordResponse,
+  StartTutorSessionBody, SaveTutorDraftBody, SubmitTutorTurnBody, UpdateTutorProblemBody, DisputeLearningRecordBody,
+  StartTutorSessionResponse, GetLearningRecordResponse, GetTutorTurnDraftResponse,
 } from "@workspace/api-zod";
 import { AppError, aiAvailable } from "../lib/openrouter";
 import { visibleProblem, presentExplanation, presentPublicExplanation, saveExplanation } from "../lib/explanation-store";
 import { reviewExplanation, publishExplanation } from "../lib/review-service";
 import { reserveUpload,transcribe,confirmSubmission,generate,presentProblem } from "../lib/problem-service";
 import { activeSql,reportSql,helpful,report,rewards } from "../lib/community-service";
-import { startSession, getSession, setMode, saveDraft, prepareReference, submitTurn, reveal, startFollowUp, learningRecord } from "../lib/tutor/service";
+import { startSession, getSession, saveDraft, retryPlan, updateProblem, submitTurn, turnDraft, startFollowUp, learningRecord, disputeRecord } from "../lib/tutor/service";
 
 const router = Router();
 function userId(req: Request) {
@@ -148,32 +148,41 @@ router.get("/diagnostics",async(req,res) => {
 // Tutor responses are parsed against the student-safe schema, which has no field for private evidence or unrevealed steps.
 const session = (value: unknown) => StartTutorSessionResponse.parse(value);
 router.post("/tutor/sessions", async (req, res) => {
-  res.json(session(await startSession(userId(req), StartTutorSessionBody.strict().parse(req.body))));
+  const { mode: _ignored, ...input } = StartTutorSessionBody.strict().parse(req.body);
+  res.json(session(await startSession(userId(req), input)));
 });
 router.get("/tutor/sessions/:id", async (req, res) => {
   res.json(session(await getSession(userId(req), String(req.params.id))));
-});
-router.put("/tutor/sessions/:id/mode", async (req, res) => {
-  res.json(session(await setMode(userId(req), String(req.params.id), SetTutorModeBody.strict().parse(req.body).mode)));
 });
 router.put("/tutor/sessions/:id/draft", async (req, res) => {
   const input = SaveTutorDraftBody.strict().parse(req.body);
   res.json(session(await saveDraft(userId(req), String(req.params.id), input.draft, input.expectedRevision)));
 });
 router.post("/tutor/sessions/:id/prepare", async (req, res) => {
-  res.json(session(await prepareReference(userId(req), String(req.params.id))));
+  res.json(session(await retryPlan(userId(req), String(req.params.id))));
+});
+router.put("/tutor/sessions/:id/problem", async (req, res) => {
+  res.json(session(await updateProblem(userId(req), String(req.params.id), UpdateTutorProblemBody.strict().parse(req.body))));
 });
 router.post("/tutor/sessions/:id/turns", async (req, res) => {
+  // A page left open from the earlier build sends its old request shape; it is told to reload instead of guessing what it meant.
+  if (req.body && typeof req.body === "object" && !("action" in req.body)) throw new AppError(409, "This page is from an earlier version of practice. Reload it to continue; your work is saved.", "client_outdated");
   const input = SubmitTutorTurnBody.strict().parse(req.body);
-  res.json(session(await submitTurn(userId(req), String(req.params.id), { ...input, message: input.message ?? "", help: input.help ?? null })));
+  res.json(session(await submitTurn(userId(req), String(req.params.id), { ...input, message: input.message ?? "", selection: input.selection ?? null, input: input.input ?? "", stepIndex: input.stepIndex ?? null })));
 });
-router.post("/tutor/sessions/:id/reveal", async (req, res) => {
-  res.json(session(await reveal(userId(req), String(req.params.id), RevealTutorStepBody.strict().parse(req.body))));
+router.get("/tutor/sessions/:id/turns/:turnId/draft", async (req, res) => {
+  res.json(GetTutorTurnDraftResponse.parse(await turnDraft(userId(req), String(req.params.id), String(req.params.turnId))));
+});
+router.all(["/tutor/sessions/:id/mode", "/tutor/sessions/:id/reveal"], () => {
+  throw new AppError(409, "This page is from an earlier version of practice. Reload it to continue; your work is saved.", "client_outdated");
 });
 router.post("/tutor/sessions/:id/follow-up", async (req, res) => {
   res.json(session(await startFollowUp(userId(req), String(req.params.id))));
 });
 router.get("/tutor/record", async (req, res) => {
   res.json(GetLearningRecordResponse.parse(await learningRecord(userId(req))));
+});
+router.post("/tutor/record/:id/dispute", async (req, res) => {
+  res.json(GetLearningRecordResponse.parse(await disputeRecord(userId(req), String(req.params.id), DisputeLearningRecordBody.strict().parse(req.body).note)));
 });
 export default router;

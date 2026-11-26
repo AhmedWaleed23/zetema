@@ -7,10 +7,10 @@
 
 export interface TutorStep {
   index: number;
-  show: string;
+  action: string;
   /** @nullable */
   code: string | null;
   /** @nullable */
-  why?: string | null;
-  hasWhy?: boolean;
+  why: string | null;
+  hasWhy: boolean;
 }

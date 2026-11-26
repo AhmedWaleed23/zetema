@@ -7,11 +7,6 @@
 import type { TutorStep } from './tutorStep';
 
 export type TutorSessionSteps = {
-  available: boolean;
-  /** @nullable */
-  total: number | null;
+  shown: TutorStep[];
   full: boolean;
-  nextIsLast: boolean;
-  nextContainsAnswer: boolean;
-  revealed: TutorStep[];
 };

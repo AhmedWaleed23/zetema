@@ -1,30 +1,261 @@
 import { randomUUID } from "node:crypto";
 import { pool } from "@workspace/db";
-import { AppError, aiAvailable, requestStructured, reviewModel } from "../openrouter";
-import { reserveInference, finishInference, failInference } from "../inference-budget";
-import { visibleProblem } from "../explanation-store";
-import { generate } from "../problem-service";
-import { failureNotice } from "../failure-category";
-import { getTask, matchTask, TARGET_STATEMENTS } from "./bank";
-import { type Reply, type TutorState, decide, initialState, revealSteps, recordAttempt } from "./engine";
-import type { Help } from "./intent";
 import {
-  TUTOR_PROMPT, VARIANT_PROMPT, VERIFY_PROMPT, tutorTurnJsonSchema, variantJsonSchema, verifyJsonSchema, variantSchema,
-  genericTask, validateTutorOutput, variantDefects, verifierAgrees, type Variant,
-} from "./model";
-import type { Task } from "./types";
+  AppError,
+  aiAvailable,
+  requestStructured,
+  reviewModel,
+} from "../openrouter";
+import {
+  reserveInference,
+  finishInference,
+  failInference,
+} from "../inference-budget";
+import { visibleProblem } from "../explanation-store";
+import { failureCategory, failureNotice } from "../failure-category";
+import { logger } from "../logger";
+import {
+  type Plan,
+  type PlanCheck,
+  type PlanRow,
+  ensurePlan,
+  getPlan,
+  planKey,
+  planStalled,
+  hasUnusableChecks,
+  verifiedInputCount,
+  waitForPlan,
+  timeBound,
+} from "./plan";
+import { prewarmRunner, runPython } from "./runner";
+import {
+  TUTOR_PROMPT,
+  tutorJsonSchema,
+  type Assessment,
+  type CaseView,
+  type Evidence,
+  type RunView,
+  type TurnContext,
+  callInput,
+  containsCode,
+  evidenceForModel,
+  evidenceOnly,
+  gatherEvidence,
+  runView,
+  validateTutor,
+} from "./turn";
+import {
+  FOLLOW_PROMPT,
+  followJsonSchema,
+  followSchema,
+  variantDefects,
+} from "./followup";
 
-export type Mode = "try" | "concept" | "steps";
-type Row = {
-  id: string; owner_id: string; problem_id: string | null; submission_id: string | null; parent_id: string | null;
-  kind: "original" | "followup"; variant_id: string | null; attempt: number; mode: Mode; stage: "working" | "solved";
-  problem_text: string; draft: string; revision: number; state: TutorState; created_at: Date; updated_at: Date;
+export type Action =
+  "ask" | "explain" | "hint" | "check" | "run" | "step" | "all_steps" | "why";
+export type Selection = {
+  source: "problem" | "draft";
+  text: string;
+  line: number | null;
 };
-type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }> };
-const PENDING_MS = 90_000;
+export type TurnInput = {
+  turnId: string;
+  revision: number;
+  draft: string;
+  action: Action;
+  message: string;
+  selection: Selection | null;
+  input: string;
+  stepIndex: number | null;
+};
+type StepView = {
+  index: number;
+  action: string;
+  code: string | null;
+  why: string | null;
+  hasWhy: boolean;
+};
+type Reply = {
+  kind:
+    | "answer"
+    | "explain"
+    | "hint"
+    | "question"
+    | "predict"
+    | "assess"
+    | "steps"
+    | "run"
+    | "notice"
+    | "legacy";
+  text: string;
+  scope: string | null;
+  quote: string | null;
+  cases: CaseView[];
+  run: RunView | null;
+  steps: StepView[];
+  assessment: Assessment | null;
+  basis: "model" | "executed" | "prepared" | "evidence" | "none";
+  notice?: string;
+};
+type AttemptRecord = {
+  turnId: string;
+  revision: number;
+  at: string;
+  helpBefore: string[];
+  output: "passed" | "failed" | "not_run" | "pending";
+  passed: number;
+  total: number;
+  verdict: "solved" | "not_yet" | "none";
+  constraints: string;
+  idea: string;
+  basis: string;
+};
+type State = {
+  v: 2;
+  planKey: string;
+  version: number;
+  versions: {
+    version: number;
+    text: string;
+    at: string;
+    reason: "confirmed" | "corrected" | "clarified";
+  }[];
+  reveals: { steps: number; why: number[]; full: boolean; footholds: number };
+  prefs: { noCode: boolean };
+  help: { kind: string; turnId: string; at: string }[];
+  attempts: AttemptRecord[];
+  pending: { turnId: string; revision: number; cases: CaseView[] } | null;
+  target: {
+    decision: string;
+    name: string;
+    basis: "difficulty" | "demonstrated";
+    quote: string;
+    turnId: string;
+  } | null;
+  faded: boolean;
+  followUp: { status: "none" | "available" | "unavailable"; note: string };
+  basis: {
+    target: string;
+    targetName: string;
+    basis: string;
+    same: string;
+    changed: string;
+    shortcut: string;
+  } | null;
+  prior: {
+    solutionSeen: boolean;
+    earlierAttempts: number;
+    parentSteps: number;
+  };
+  dispute: { note: string; at: string; recheck: string } | null;
+  legacy: {
+    mode: string;
+    help: string[];
+    stepsShown: number;
+    fullShown: boolean;
+    attempts: number;
+    solved: boolean;
+  } | null;
+};
+type Row = {
+  id: string;
+  owner_id: string;
+  problem_id: string | null;
+  submission_id: string | null;
+  parent_id: string | null;
+  kind: "original" | "followup";
+  variant_id: string | null;
+  attempt: number;
+  mode: string;
+  stage: "working" | "solved";
+  problem_text: string;
+  draft: string;
+  revision: number;
+  state: State;
+  created_at: Date;
+  updated_at: Date;
+};
+type TurnRow = {
+  id: string;
+  seq: number;
+  revision: number;
+  kind: string;
+  status: string;
+  request: any;
+  reply: any;
+  evidence: any;
+  created_at: Date;
+  completed_at: Date | null;
+};
+type Db = {
+  query: (
+    text: string,
+    values?: unknown[],
+  ) => Promise<{ rows: any[]; rowCount: number | null }>;
+};
+const PENDING_MS = Number(process.env.EXPLAINIT_TURN_STALE_MS ?? 120_000);
+const MAX_TRIES = 3;
+const MODEL_ACTIONS: Action[] = ["ask", "explain", "hint", "check"];
+const now = () => new Date().toISOString();
 
-async function ownSession(db: Db, owner: string, id: string, lock = false): Promise<Row> {
-  const { rows } = await db.query(`SELECT * FROM tutor_sessions WHERE id=$1 AND owner_id=$2${lock ? " FOR UPDATE" : ""}`, [id, owner]);
+function fresh(text: string): State {
+  return {
+    v: 2,
+    planKey: planKey(text),
+    version: 1,
+    versions: [{ version: 1, text, at: now(), reason: "confirmed" }],
+    reveals: { steps: 0, why: [], full: false, footholds: 0 },
+    prefs: { noCode: false },
+    help: [],
+    attempts: [],
+    pending: null,
+    target: null,
+    faded: false,
+    followUp: { status: "none", note: "" },
+    basis: null,
+    prior: { solutionSeen: false, earlierAttempts: 0, parentSteps: 0 },
+    dispute: null,
+    legacy: null,
+  };
+}
+// Sessions written by the earlier build keep their transcript; what they recorded is carried as a summary.
+function upgrade(row: Row): State {
+  const old = row.state as any;
+  if (old?.v === 2) return old;
+  const state = fresh(row.problem_text);
+  state.prior = {
+    solutionSeen: !!old?.prior?.solutionSeen || !!old?.reveals?.full,
+    earlierAttempts: old?.prior?.earlierAttempts ?? 0,
+    parentSteps: old?.prior?.parentSteps ?? 0,
+  };
+  state.legacy = {
+    mode: row.mode,
+    help: [
+      ...new Set<string>([
+        ...(old?.help ?? []),
+        ...(old?.prior?.earlierHelp ?? []),
+      ]),
+    ].filter((h) => h !== "feedback"),
+    stepsShown: old?.reveals?.steps ?? 0,
+    fullShown: !!old?.reveals?.full,
+    attempts: (old?.attempts ?? []).length,
+    solved: row.stage === "solved",
+  };
+  if (row.stage === "solved" && row.kind === "original")
+    state.followUp = { status: "available", note: "" };
+  return state;
+}
+
+async function ownSession(
+  db: Db,
+  owner: string,
+  id: string,
+  lock = false,
+): Promise<Row> {
+  const { rows } = await db.query(
+    `SELECT * FROM tutor_sessions WHERE id=$1 AND owner_id=$2${lock ? " FOR UPDATE" : ""}`,
+    [id, owner],
+  );
   if (!rows[0]) throw new AppError(404, "Practice session not found.");
   return rows[0];
 }
@@ -35,432 +266,1826 @@ async function transaction<T>(work: (client: Db) => Promise<T>): Promise<T> {
     const result = await work(client);
     await client.query("COMMIT");
     return result;
-  } catch (error) { await client.query("ROLLBACK"); throw error; }
-  finally { client.release(); }
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
-async function problemData(db: Db, row: Row) {
-  if (!row.problem_id) return null;
-  return (await db.query("SELECT data FROM problems WHERE id=$1", [row.problem_id])).rows[0]?.data ?? null;
+async function saveState(
+  db: Db,
+  row: Row,
+  patch: {
+    state?: State;
+    draft?: string;
+    revision?: number;
+    stage?: string;
+    problemText?: string;
+  },
+) {
+  await db.query(
+    "UPDATE tutor_sessions SET state=$2,draft=$3,revision=$4,stage=$5,problem_text=$6,updated_at=now() WHERE id=$1",
+    [
+      row.id,
+      JSON.stringify(patch.state ?? upgrade(row)),
+      patch.draft ?? row.draft,
+      patch.revision ?? row.revision,
+      patch.stage ?? row.stage,
+      patch.problemText ?? row.problem_text,
+    ],
+  );
 }
-function variantOf(row: Row): Variant | null {
-  const parsed = variantSchema.safeParse(row.state.followUp.generated);
-  return row.kind === "followup" && parsed.success ? parsed.data : null;
+async function insertTurn(
+  db: Db,
+  row: Row,
+  turn: {
+    id: string;
+    kind: string;
+    status: string;
+    revision: number;
+    request: unknown;
+    reply: unknown;
+    evidence: unknown;
+  },
+) {
+  await db.query(
+    `INSERT INTO tutor_turns(id,session_id,owner_id,seq,revision,kind,status,request,reply,evidence,completed_at)
+    VALUES($1,$2,$3,(SELECT COALESCE(max(seq),0)+1 FROM tutor_turns WHERE session_id=$2),$4,$5,$6,$7,$8,$9,CASE WHEN $6='pending' THEN NULL ELSE now() END)`,
+    [
+      turn.id,
+      row.id,
+      row.owner_id,
+      turn.revision,
+      turn.kind,
+      turn.status,
+      JSON.stringify(turn.request),
+      turn.reply && JSON.stringify(turn.reply),
+      turn.evidence && JSON.stringify(turn.evidence),
+    ],
+  );
 }
-async function taskFor(db: Db, row: Row): Promise<{ task: Task; data: any }> {
-  const data = await problemData(db, row);
-  if (row.state.pack) return { task: getTask(row.state.pack.taskId, row.state.pack.params)!, data };
-  const variant = variantOf(row);
-  if (variant) return { task: { ...genericTask({ steps: [{ expression_or_code: variant.solution, action: "Reference solution" }], finalAnswer: "" }), label: variant.title, role: "followup" }, data: null };
-  return { task: genericTask(data ?? {}), data };
-}
-const stepsOf = (row: Row, task: Task) => task.steps(row.state.pack?.form ?? 0);
 
-function present(row: Row, task: Task, turns: any[], child: { id: string } | null) {
-  const st = row.state, steps = stepsOf(row, task);
-  const showSteps = row.mode === "steps" || st.reveals.steps > 0;
-  const next = steps[st.reveals.steps];
+const clarified = (state: State) =>
+  state.versions[state.versions.length - 1]!.reason === "clarified";
+function dependable(plan: Plan | null, check: PlanCheck | null, state: State) {
+  if (
+    !plan ||
+    !check ||
+    (plan.ambiguity && !clarified(state)) ||
+    !check.referenceOk
+  )
+    return false;
+  return (
+    plan.language !== "python" ||
+    (check.executable && verifiedInputCount(check) >= 3)
+  );
+}
+function planView(planRow: PlanRow | null, state: State) {
+  const base = {
+    question: null as string | null,
+    retryable: false,
+    retryAfter: null as string | null,
+    language: "python" as "python" | "text",
+    title: null as string | null,
+    canCheck: false,
+    checkedCases: 0,
+    stepsAvailable: false,
+    nextContainsAnswer: false,
+    singleStep: false,
+    runTemplate: null as string | null,
+    limits: [] as string[],
+  };
+  if (!planRow)
+    return {
+      ...base,
+      status: "preparing" as const,
+      note: "The tutor is reading the problem.",
+    };
+  if (planRow.status === "preparing") {
+    return planStalled(planRow)
+      ? {
+          ...base,
+          status: "failed" as const,
+          note: "Preparing for this problem was interrupted. Your work is saved.",
+          retryable: true,
+        }
+      : {
+          ...base,
+          status: "preparing" as const,
+          note: "The tutor is reading the problem. You can start writing or ask a question now.",
+        };
+  }
+  if (planRow.status === "failed" || !planRow.plan || !planRow.checks) {
+    return {
+      ...base,
+      status: "failed" as const,
+      note:
+        planRow.failure?.notice ??
+        "The tutor could not prepare for this problem.",
+      retryable: planRow.failure?.retryable !== false && aiAvailable(),
+      retryAfter: (planRow.failure as any)?.retryAfter ?? null,
+    };
+  }
+  const plan = planRow.plan,
+    check = planRow.checks,
+    verified = check.cases.filter((c) => c.status === "verified");
+  const next = plan.steps[state.reveals.steps];
+  const example = verified.find((c) => c.source === "statement");
+  const ready = {
+    ...base,
+    language: plan.language,
+    title: plan.title,
+    canCheck: dependable(plan, check, state),
+    checkedCases: verifiedInputCount(check),
+    stepsAvailable:
+      check.referenceOk && state.reveals.steps < plan.steps.length,
+    nextContainsAnswer:
+      !!next?.contains_answer ||
+      (!!next && state.reveals.steps === plan.steps.length - 1),
+    singleStep: plan.steps.length === 1,
+    limits: plan.constraints
+      .filter((c) => c.source === "stated")
+      .map((c) => c.text),
+    runTemplate:
+      plan.language === "python" && plan.entry
+        ? example
+          ? callInput(plan, example.args)
+          : `${plan.entry.name}(${plan.entry.params.join(", ")})`
+        : null,
+  };
+  if (plan.ambiguity && !clarified(state))
+    return {
+      ...ready,
+      status: "needs_clarification" as const,
+      question: plan.ambiguity.question,
+      note: `One thing in the problem is open: ${plan.ambiguity.why} You can keep working and ask about terms; attempts are not marked until it is settled.`,
+    };
+  const retryable = !!planRow.owner_id && aiAvailable() && hasUnusableChecks(planRow);
+  if (!check.referenceOk)
+    return {
+      ...ready,
+      status: "limited" as const,
+      retryable,
+      stepsAvailable: false,
+      note: "The tutor's own solution did not pass its checks, so it is not used: worked steps are unavailable and attempts are not marked right or wrong. Questions, explanations and running your code still work.",
+    };
+  if (plan.language === "python" && !ready.canCheck)
+    return {
+      ...ready,
+      status: "limited" as const,
+      retryable,
+      note: `Only ${ready.checkedCases} distinct test inputs were verified. Grading needs at least three. You can still ask questions and run your code.`,
+    };
   return {
-    id: row.id, kind: row.kind, mode: row.mode, stage: row.stage, attempt: row.attempt, parentSessionId: row.parent_id,
-    problem: { label: task.label, subject: task.subject, text: row.problem_text },
-    draft: row.draft, revision: row.revision,
-    reference: { status: st.reference.status, note: st.reference.note, reviewed: !!st.pack },
-    steps: {
-      available: steps.length > 0, total: showSteps ? steps.length : null, full: st.reveals.full,
-      nextIsLast: showSteps && st.reveals.steps === steps.length - 1, nextContainsAnswer: showSteps && !!next?.containsAnswer,
-      revealed: steps.slice(0, st.reveals.steps).map((s, i) => ({ index: i + 1, show: s.show, code: s.code ?? null,
-        why: st.reveals.why.includes(i + 1) ? s.why : null, hasWhy: !!s.why })),
-    },
-    turns: turns.map(t => ({ id: t.id, kind: t.kind, status: t.status, revision: t.revision, message: t.request.message ?? "", help: t.request.help ?? null,
-      reply: t.status === "delivered" ? t.reply : null, notice: t.reply?.notice ?? null, createdAt: new Date(t.created_at).toISOString() })),
-    priorExposure: { solutionSeen: st.prior.solutionSeen, earlierAttempts: st.prior.earlierAttempts },
-    followUp: { status: child ? "started" : st.followUp.status, sessionId: child?.id ?? null, note: st.followUp.note },
-    // The solution-bearing legacy page is linked only after an explicit full reveal.
-    solutionProblemId: st.reveals.full && row.kind === "original" ? row.problem_id : null,
-    firstAttemptRecorded: st.attempts.length > 0, practiceAfterFeedback: st.attempts.length > 0 && row.stage !== "solved",
-    aiAvailable: aiAvailable(),
+    ...ready,
+    status: "ready" as const,
+    note:
+      plan.language === "python"
+        ? ""
+        : "This task is not checked by running code; the tutor reasons about written answers.",
   };
 }
+
+function presentTurn(t: TurnRow, row: Row) {
+  const req = t.request ?? {},
+    stored = t.reply;
+  const age =
+    Date.now() - new Date(t.evidence?.startedAt ?? t.created_at).getTime();
+  const status =
+    t.status === "pending" && age > PENDING_MS
+      ? "retryable"
+      : t.status === "unavailable"
+        ? "failed"
+        : t.status === "stale"
+          ? "superseded"
+          : t.status;
+  let reply: Reply | null = null;
+  if (t.status === "delivered" && stored) {
+    reply = stored.kind
+      ? stored
+      : {
+          kind: "legacy",
+          text: stored.text ?? "",
+          scope: stored.scope ?? null,
+          quote: null,
+          cases: [],
+          run: null,
+          assessment: null,
+          basis: "none",
+          steps: (stored.steps ?? []).map((s: any) => ({
+            index: s.index,
+            action: s.show,
+            code: s.code ?? null,
+            why: null,
+            hasWhy: false,
+          })),
+        };
+  }
+  return {
+    id: t.id,
+    kind: t.kind,
+    action: (req.action ??
+      (t.kind === "reveal"
+        ? "step"
+        : t.kind === "attempt"
+          ? "check"
+          : "ask")) as Action,
+    status,
+    revision: t.revision,
+    message: req.message ?? "",
+    selection: req.selection ?? null,
+    input: req.input ?? null,
+    reply,
+    notice:
+      status === "retryable" && t.status === "pending"
+        ? "This reply was interrupted. Your work is saved."
+        : (stored?.notice ?? null),
+    retryAfter: stored?.retryAfter ?? null,
+    fromEarlierDraft:
+      t.status === "delivered" &&
+      typeof req.draft === "string" &&
+      req.draft !== row.draft &&
+      !!reply &&
+      ["assess", "predict", "run"].includes(reply.kind),
+    hasSnapshot: typeof req.draft === "string",
+    problemVersion: req.version ?? 1,
+    createdAt: new Date(t.created_at).toISOString(),
+  };
+}
+
 async function view(db: Db, owner: string, id: string) {
   const row = await ownSession(db, owner, id);
-  const { task } = await taskFor(db, row);
-  const { rows: turns } = await db.query("SELECT * FROM tutor_turns WHERE session_id=$1 ORDER BY seq", [id]);
-  const { rows: children } = await db.query("SELECT id FROM tutor_sessions WHERE parent_id=$1 AND owner_id=$2 ORDER BY attempt DESC LIMIT 1", [id, owner]);
-  return present(row, task, turns, children[0] ?? null);
+  const state = upgrade(row);
+  let planRow = await getPlan(owner, state.planKey);
+  if (!planRow) planRow = await ensurePlan(owner, row.problem_text);
+  const { rows: turns } = await db.query(
+    "SELECT * FROM tutor_turns WHERE session_id=$1 ORDER BY seq",
+    [id],
+  );
+  const root = row.kind === "followup" ? row.parent_id : row.id;
+  const children: Row[] = (
+    await db.query(
+      "SELECT * FROM tutor_sessions WHERE parent_id=$1 AND owner_id=$2 ORDER BY attempt DESC",
+      [root, owner],
+    )
+  ).rows;
+  const open = children.find(
+    (c) =>
+      c.id !== row.id &&
+      upgrade(c).attempts.length === 0 &&
+      c.stage !== "solved",
+  );
+  const plan = planRow.status === "ready" ? planRow.plan : null;
+  const pv = planView(planRow, state);
+  const canFollow =
+    row.kind === "original"
+      ? row.stage === "solved"
+      : state.attempts.length > 0;
+  const steps =
+    plan && planRow.checks?.referenceOk
+      ? plan.steps
+          .slice(0, state.reveals.steps)
+          .map((s, i) => ({
+            index: i + 1,
+            action: s.action,
+            code: s.code || null,
+            why: state.reveals.why.includes(i + 1) ? s.why : null,
+            hasWhy: !!s.why,
+          }))
+      : [];
+  return {
+    id: row.id,
+    kind: row.kind,
+    stage: row.stage,
+    attempt: row.attempt,
+    parentSessionId: row.parent_id,
+    problem: {
+      title:
+        pv.title ??
+        (row.kind === "followup" ? "A new problem" : "Your problem"),
+      text: row.problem_text,
+      version: state.version,
+    },
+    draft: row.draft,
+    revision: row.revision,
+    plan: pv,
+    steps: { shown: steps, full: state.reveals.full },
+    turns: (turns as TurnRow[]).map((t) => presentTurn(t, row)),
+    preferences: { noCode: state.prefs.noCode },
+    followUp: {
+      status: open
+        ? ("started" as const)
+        : !canFollow
+          ? ("none" as const)
+          : state.followUp.status === "unavailable"
+            ? ("unavailable" as const)
+            : ("available" as const),
+      sessionId: open?.id ?? null,
+      note: state.followUp.note,
+    },
+    firstAttemptRecorded: state.attempts.length > 0,
+    priorExposure: {
+      solutionSeen: state.prior.solutionSeen,
+      earlierAttempts: state.prior.earlierAttempts,
+    },
+    legacy: !!state.legacy,
+    // The worked-solution page is only linked once the whole solution has been shown here.
+    solutionProblemId:
+      state.reveals.full && row.kind === "original" ? row.problem_id : null,
+    runtime: { ai: aiAvailable(), model: aiAvailable() ? reviewModel() : null },
+  };
 }
 export const getSession = (owner: string, id: string) => view(pool, owner, id);
 
-async function insertTurn(db: Db, row: Row, turn: { id: string; kind: string; status: string; revision: number; request: unknown; reply: unknown; evidence: unknown }) {
-  await db.query(`INSERT INTO tutor_turns(id,session_id,owner_id,seq,revision,kind,status,request,reply,evidence,completed_at)
-    VALUES($1,$2,$3,(SELECT COALESCE(max(seq),0)+1 FROM tutor_turns WHERE session_id=$2),$4,$5,$6,$7,$8,$9,CASE WHEN $6='pending' THEN NULL ELSE now() END)`,
-    [turn.id, row.id, row.owner_id, turn.revision, turn.kind, turn.status, JSON.stringify(turn.request), turn.reply && JSON.stringify(turn.reply), turn.evidence && JSON.stringify(turn.evidence)]);
-}
-async function saveState(db: Db, row: Row, patch: { state?: TutorState; draft?: string; revision?: number; stage?: string; mode?: Mode; problemId?: string }) {
-  await db.query(`UPDATE tutor_sessions SET state=$2,draft=$3,revision=$4,stage=$5,mode=$6,problem_id=$7,updated_at=now() WHERE id=$1`,
-    [row.id, JSON.stringify(patch.state ?? row.state), patch.draft ?? row.draft, patch.revision ?? row.revision, patch.stage ?? row.stage, patch.mode ?? row.mode, patch.problemId ?? row.problem_id]);
-}
-
-// Choosing "Teach me the concept" shows the reviewed principle once and records it as help.
-async function applyMode(db: Db, row: Row, mode: Mode) {
-  const { task } = await taskFor(db, row);
-  const state = structuredClone(row.state);
-  if (mode === "concept" && !state.reveals.concept) {
-    const reply: Reply = task.concept
-      ? { action: "explain_concept", text: task.concept, scope: null, assessment: "not_assessed", basis: "reviewed" }
-      : { action: "unavailable", text: "No reviewed concept explanation is stored for this problem. Ask a question in your own words, or switch to worked steps.", scope: null, assessment: "not_assessed", basis: "none" };
-    if (task.concept) { state.reveals.concept = true; state.help.push("concept"); }
-    if (task.concept || !row.state.reveals.concept) await insertTurn(db, row, { id: `mode-${randomUUID()}`, kind: "mode", status: "delivered", revision: row.revision, request: { help: "concept" }, reply, evidence: null });
-  }
-  await saveState(db, row, { state, mode });
-}
-
-export async function startSession(owner: string, input: { problemId?: string; submissionId?: string; restartOf?: string; mode: Mode }) {
-  const id = await transaction(async client => {
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`tutor-start:${owner}`]);
-    let base: Pick<Row, "problem_id" | "submission_id" | "parent_id" | "kind" | "variant_id" | "problem_text"> & { generated?: unknown };
-    let uncertain: string | null = null, checked = false;
+export async function startSession(
+  owner: string,
+  input: { problemId?: string; submissionId?: string; restartOf?: string },
+) {
+  const id = await transaction(async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      `tutor-start:${owner}`,
+    ]);
+    let base: Pick<
+        Row,
+        | "problem_id"
+        | "submission_id"
+        | "parent_id"
+        | "kind"
+        | "variant_id"
+        | "problem_text"
+      >,
+      carried: State | null = null;
     if (input.restartOf) {
       const prior = await ownSession(client, owner, input.restartOf);
-      base = { ...prior, generated: prior.state.followUp.generated };
+      base = prior;
+      carried = upgrade(prior);
     } else if (input.problemId) {
       const p = await visibleProblem(input.problemId, owner);
-      base = { problem_id: p.id, submission_id: null, parent_id: null, kind: "original", variant_id: null, problem_text: p.data.text };
+      base = {
+        problem_id: p.id,
+        submission_id: null,
+        parent_id: null,
+        kind: "original",
+        variant_id: null,
+        problem_text: p.data.text,
+      };
     } else if (input.submissionId) {
-      const { rows } = await client.query("SELECT * FROM submissions WHERE id=$1 AND owner_id=$2", [input.submissionId, owner]);
+      const { rows } = await client.query(
+        "SELECT * FROM submissions WHERE id=$1 AND owner_id=$2",
+        [input.submissionId, owner],
+      );
       if (!rows[0]) throw new AppError(404, "Confirmed problem not found.");
-      base = { problem_id: rows[0].problem_id, submission_id: rows[0].id, parent_id: null, kind: "original", variant_id: null, problem_text: rows[0].text };
+      base = {
+        problem_id: rows[0].problem_id,
+        submission_id: rows[0].id,
+        parent_id: null,
+        kind: "original",
+        variant_id: null,
+        problem_text: rows[0].text,
+      };
     } else throw new AppError(400, "Choose a problem to practise.");
 
-    const same = base.kind === "followup" ? ["variant_id", base.variant_id] : base.submission_id ? ["submission_id", base.submission_id] : ["problem_id", base.problem_id];
-    const earlier: Row[] = (await client.query(`SELECT * FROM tutor_sessions WHERE owner_id=$1 AND kind=$2 AND ${same[0]}=$3 ORDER BY attempt DESC`, [owner, base.kind, same[1]])).rows;
+    const same =
+      base.kind === "followup"
+        ? ["variant_id", base.variant_id]
+        : base.submission_id
+          ? ["submission_id", base.submission_id]
+          : ["problem_id", base.problem_id];
+    const earlier: Row[] = (
+      await client.query(
+        `SELECT * FROM tutor_sessions WHERE owner_id=$1 AND kind=$2 AND ${same[0]}=$3 ORDER BY attempt DESC`,
+        [owner, base.kind, same[1]],
+      )
+    ).rows;
     if (earlier[0] && !input.restartOf) return earlier[0].id as string;
 
-    const state = initialState();
-    const data = base.problem_id ? (await client.query("SELECT data FROM problems WHERE id=$1", [base.problem_id])).rows[0]?.data : null;
-    if (data?.uncertainty) uncertain = data.uncertaintyReason || "The problem as confirmed leaves out information needed to solve it.";
-    checked = !!data?.checked;
-    const match = base.kind === "original" ? matchTask(base.problem_text) : null;
+    const state = fresh(base.problem_text);
+    const seen = base.problem_id
+      ? (
+          await client.query(
+            `SELECT 1 FROM solution_exposures WHERE owner_id=$1 AND problem_id=$2
+      UNION ALL SELECT 1 FROM explanations WHERE author_id=$1 AND problem_id=$2`,
+            [owner, base.problem_id],
+          )
+        ).rowCount! > 0
+      : false;
+    state.prior = {
+      solutionSeen:
+        seen ||
+        earlier.some(
+          (e) => upgrade(e).reveals.full || upgrade(e).prior.solutionSeen,
+        ),
+      earlierAttempts: earlier.length,
+      parentSteps: carried?.prior.parentSteps ?? 0,
+    };
+    if (carried) state.basis = carried.basis;
     const newId = randomUUID();
-    if (base.kind === "followup") {
-      const parent = base.parent_id ? await ownSession(client, owner, base.parent_id) : null;
-      state.prior.parentSteps = parent?.state.reveals.steps ?? 0;
-      if (getTask(base.variant_id ?? "")) state.pack = { taskId: base.variant_id!, params: { lower: null }, form: 0 };
-      state.followUp.generated = base.generated ?? null;
-      state.reference = { status: "ready", note: state.pack ? "Reviewed practice problem." : "Model-proposed practice problem; its answer was re-solved independently, not reviewed by a person." };
-    } else if (match) {
-      // Form 0 matches the saved worked solution a full reveal links to. The checks do not depend on the form.
-      state.pack = { ...match, form: 0 };
-      state.reference = { status: "ready", note: "Reviewed problem: checks on this page use hand-verified rules." };
-    } else if (uncertain) state.reference = { status: "needs_clarification", note: uncertain };
-    else if (data) state.reference = { status: "ready", note: checked ? "Worked steps come from a manually checked solution." : "Worked steps come from an AI-generated draft solution and can contain mistakes." };
-    else state.reference = { status: "pending", note: "No reference has been prepared for this problem yet. You can start working straight away." };
-
-    const seen = base.problem_id ? (await client.query(`SELECT 1 FROM solution_exposures WHERE owner_id=$1 AND problem_id=$2
-      UNION ALL SELECT 1 FROM explanations WHERE author_id=$1 AND problem_id=$2`, [owner, base.problem_id])).rowCount! > 0 : false;
-    state.prior = { ...state.prior, solutionSeen: seen || earlier.some(e => e.state.reveals.full), earlierAttempts: earlier.length,
-      earlierHelp: [...new Set(earlier.flatMap(e => [...e.state.help, ...e.state.prior.earlierHelp]).filter(h => h !== "feedback"))] };
-    await client.query(`INSERT INTO tutor_sessions(id,owner_id,problem_id,submission_id,parent_id,kind,pack_id,variant_id,attempt,mode,problem_text,state)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [newId, owner, base.problem_id, base.submission_id, base.parent_id, base.kind, state.pack?.taskId ?? null, base.variant_id, earlier.length + 1, "try", base.problem_text, JSON.stringify(state)]);
-    await applyMode(client, await ownSession(client, owner, newId), input.mode);
+    await client.query(
+      `INSERT INTO tutor_sessions(id,owner_id,problem_id,submission_id,parent_id,kind,variant_id,attempt,mode,problem_text,state)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,'try',$9,$10)`,
+      [
+        newId,
+        owner,
+        base.problem_id,
+        base.submission_id,
+        base.parent_id,
+        base.kind,
+        base.variant_id,
+        earlier.length + 1,
+        base.problem_text,
+        JSON.stringify(state),
+      ],
+    );
     return newId;
   });
-  return view(pool, owner, id);
-}
-
-export async function setMode(owner: string, id: string, mode: Mode) {
-  await transaction(async client => applyMode(client, await ownSession(client, owner, id, true), mode));
-  return view(pool, owner, id);
-}
-
-export async function saveDraft(owner: string, id: string, draft: string, expectedRevision: number) {
-  await transaction(async client => {
-    const row = await ownSession(client, owner, id, true);
-    if (row.revision !== expectedRevision) throw new AppError(409, "Your attempt changed in another tab. Reload to continue from the latest saved version.");
-    if (row.draft !== draft) await saveState(client, row, { draft, revision: row.revision + 1 });
-  });
-  return view(pool, owner, id);
-}
-
-// Prepares a private reference for an unseen class problem by reusing the existing solution generator.
-export async function prepareReference(owner: string, id: string) {
   const row = await ownSession(pool, owner, id);
-  if (!row.submission_id || row.state.pack || !["pending", "unavailable"].includes(row.state.reference.status)) return view(pool, owner, id);
-  let reference: TutorState["reference"], problemId: string | undefined;
-  try {
-    const problem = await generate(row.submission_id, owner);
-    problemId = problem.id;
-    reference = problem.uncertainty
-      ? { status: "needs_clarification", note: problem.uncertaintyReason || "The problem as confirmed leaves out information needed to solve it." }
-      : { status: "ready", note: "Worked steps come from an AI-generated draft solution and can contain mistakes." };
-  } catch (error) {
-    if (!(error instanceof AppError)) throw error;
-    reference = { status: "unavailable", note: `A reference could not be prepared. ${failureNotice(error.classification, error.diagnostics.retryAfter)} You can keep working; attempts will not be assessed without a reference.` };
-  }
-  await transaction(async client => {
-    const current = await ownSession(client, owner, id, true);
-    await saveState(client, current, { state: { ...current.state, reference }, problemId });
+  // Preparation starts with the workspace; the student never has to ask for it.
+  await ensurePlan(owner, row.problem_text);
+  prewarmRunner();
+  return view(pool, owner, id);
+}
+
+export async function saveDraft(
+  owner: string,
+  id: string,
+  draft: string,
+  expectedRevision: number,
+) {
+  await transaction(async (client) => {
+    const row = await ownSession(client, owner, id, true);
+    if (row.revision !== expectedRevision)
+      throw new AppError(
+        409,
+        "Your attempt changed in another tab. Reload to continue from the latest saved version.",
+        "revision_conflict",
+      );
+    if (row.draft !== draft)
+      await saveState(client, row, { draft, revision: row.revision + 1 });
   });
   return view(pool, owner, id);
 }
 
-type TurnInput = { turnId: string; revision: number; draft: string; message: string; help: Help | null };
-const HELP_FOR_ACTION: Record<string, string | null> = { check_move: "scoped_check", explain_concept: "concept", compare_cases: "counterexample", test_method: "trace", verdict: "feedback", clarify: null };
-
-function finish(row: Row, state: TutorState, solved: boolean) {
-  if (solved && row.kind === "followup") state.followUp = { ...state.followUp, status: "none", target: null, taskId: null, note: "" };
-  return { state, stage: solved ? "solved" : row.stage };
+// Retries preparation after a failure or an interrupted run. A plan that is ready or under way is left alone.
+export async function retryPlan(owner: string, id: string) {
+  const row = await ownSession(pool, owner, id);
+  await ensurePlan(owner, row.problem_text, true);
+  return view(pool, owner, id);
 }
+
+// A correction or an answer to the tutor's one open question makes a new problem version with its own plan.
+// Earlier replies stay in the transcript, marked with the version they were about.
+export async function updateProblem(
+  owner: string,
+  id: string,
+  input: { text?: string; clarification?: string },
+) {
+  await transaction(async (client) => {
+    const row = await ownSession(client, owner, id, true);
+    const state = upgrade(row);
+    const plan = (await getPlan(owner, state.planKey))?.plan;
+    let text: string, reason: "corrected" | "clarified";
+    if (input.clarification?.trim()) {
+      if (!plan?.ambiguity)
+        throw new AppError(
+          409,
+          "There is no open question about this problem.",
+        );
+      text = `${row.problem_text.trim()}\n\nClarification from the student. ${plan.ambiguity.question} ${input.clarification.trim()}`;
+      reason = "clarified";
+    } else if (input.text?.trim()) {
+      text = input.text.trim();
+      reason = "corrected";
+    } else
+      throw new AppError(
+        400,
+        "Give the corrected problem text or an answer to the open question.",
+      );
+    if (text === row.problem_text) return;
+    state.version += 1;
+    state.versions.push({ version: state.version, text, at: now(), reason });
+    state.planKey = planKey(text);
+    state.reveals = { steps: 0, why: [], full: false, footholds: 0 };
+    state.pending = null;
+    await insertTurn(client, row, {
+      id: `version-${randomUUID()}`,
+      kind: "version",
+      status: "delivered",
+      revision: row.revision,
+      request: { action: "ask", version: state.version },
+      reply: note(
+        reason === "clarified"
+          ? "Thanks. The tutor is preparing again with your answer. Replies above were about the earlier wording."
+          : "The problem text was corrected. The tutor is preparing again; replies above were about the earlier wording.",
+      ),
+      evidence: null,
+    });
+    await saveState(client, row, {
+      state,
+      problemText: text,
+      stage: "working",
+    });
+  });
+  const row = await ownSession(pool, owner, id);
+  await ensurePlan(owner, row.problem_text);
+  return view(pool, owner, id);
+}
+
+const note = (text: string, kind: Reply["kind"] = "notice"): Reply => ({
+  kind,
+  text,
+  scope: null,
+  quote: null,
+  cases: [],
+  run: null,
+  steps: [],
+  assessment: null,
+  basis: "none",
+});
+const addHelp = (state: State, kind: string, turnId: string) => {
+  state.help.push({ kind, turnId, at: now() });
+};
+
+// The same function serves the step buttons and a typed request the tutor reads as asking for a step.
+function revealSteps(
+  state: State,
+  planRow: PlanRow | null,
+  amount: "next" | "all" | "why",
+  turnId: string,
+  followUp: boolean,
+  index?: number | null,
+): Reply {
+  const plan = planRow?.status === "ready" ? planRow.plan : null;
+  if (!plan)
+    return note(
+      planRow?.status === "preparing"
+        ? "Worked steps are not ready yet: the tutor is still preparing for this problem. Try again in a moment."
+        : "Worked steps are not available because the tutor could not prepare for this problem.",
+    );
+  if (!planRow!.checks?.referenceOk)
+    return note(
+      "Worked steps are not available: the tutor's own solution did not pass its checks, so it is not shown.",
+    );
+  const stepView = (i: number, why: boolean): StepView => ({
+    index: i + 1,
+    action: plan.steps[i]!.action,
+    code: plan.steps[i]!.code || null,
+    why: why ? plan.steps[i]!.why : null,
+    hasWhy: !!plan.steps[i]!.why,
+  });
+  const shown = (text: string, steps: StepView[]): Reply => ({
+    ...note(text, "steps"),
+    steps,
+    basis: "prepared",
+  });
+  if (amount === "why") {
+    const i = (index ?? state.reveals.steps) - 1;
+    if (i < 0 || i >= state.reveals.steps)
+      return note("That step has not been shown yet.");
+    if (!state.reveals.why.includes(i + 1)) {
+      state.reveals.why.push(i + 1);
+      addHelp(state, "step_reason", turnId);
+    }
+    return shown(`Why step ${i + 1} works`, [stepView(i, true)]);
+  }
+  if (state.reveals.steps >= plan.steps.length)
+    return note("Every worked step has already been shown.");
+  if (amount === "all") {
+    const from = state.reveals.steps;
+    state.reveals.steps = plan.steps.length;
+    state.reveals.full = true;
+    addHelp(state, "full_solution", turnId);
+    return shown(
+      "Here is the rest of the worked solution.",
+      plan.steps.slice(from).map((_, k) => stepView(from + k, false)),
+    );
+  }
+  if (
+    followUp &&
+    state.prior.parentSteps > 0 &&
+    !state.faded &&
+    state.reveals.steps === 0
+  ) {
+    state.faded = true;
+    return note(
+      "Before I show a step: write the first thing you would do, even roughly. If you would still like the step, ask again and I will show it.",
+      "question",
+    );
+  }
+  const i = state.reveals.steps;
+  state.reveals.steps += 1;
+  if (state.reveals.steps === plan.steps.length) state.reveals.full = true;
+  addHelp(state, state.reveals.full ? "full_solution" : "step", turnId);
+  return shown(`Step ${i + 1}`, [stepView(i, false)]);
+}
+
+type Started = {
+  row: Row;
+  state: State;
+  request: any;
+  revision: number;
+  tries: number;
+};
+type Outcome =
+  | {
+      status: "delivered";
+      reply: Reply;
+      kind: string;
+      evidence: Record<string, unknown>;
+      apply?: (state: State, earlier: boolean) => { solved?: boolean } | void;
+    }
+  | {
+      status: "retryable" | "failed";
+      notice: string;
+      retryAfter: string | null;
+      classification: string;
+    };
 
 export async function submitTurn(owner: string, id: string, input: TurnInput) {
-  const waiting = await transaction(async client => {
+  const started = await transaction<Started | null>(async (client) => {
     const row = await ownSession(client, owner, id, true);
-    if ((await client.query("SELECT 1 FROM tutor_turns WHERE session_id=$1 AND id=$2", [id, input.turnId])).rowCount) return null;
-    const inflight: { created_at: Date }[] = (await client.query("SELECT id,created_at FROM tutor_turns WHERE session_id=$1 AND status='pending'", [id])).rows;
-    if (inflight.some(t => Date.now() - new Date(t.created_at).getTime() < PENDING_MS)) throw new AppError(409, "A reply is still being prepared. Your work is saved.");
-    if (inflight.length) await client.query("UPDATE tutor_turns SET status='unavailable',completed_at=now() WHERE session_id=$1 AND status='pending'", [id]);
-    if (input.revision !== row.revision) throw new AppError(409, "Your attempt changed in another tab. Reload to continue from the latest saved version.");
-    const revision = input.draft === row.draft ? row.revision : row.revision + 1;
-    const { task, data } = await taskFor(client, row);
-    const request = { message: input.message, help: input.help };
-    const decision = decide({ task, problemText: row.problem_text, state: row.state, draft: input.draft, message: input.message, help: input.help, role: row.kind, revision });
-    if ("reveal" in decision) {
-      const shown = revealSteps(row.state, stepsOf(row, task), decision.reveal, row.kind);
-      if (shown.help) shown.state.help.push(shown.help);
-      await insertTurn(client, row, { id: input.turnId, kind: "reveal", status: "delivered", revision, request, reply: shown.reply, evidence: { help: shown.help } });
-      await saveState(client, row, { state: shown.state, draft: input.draft, revision });
+    const state = upgrade(row);
+    const existing: TurnRow | undefined = (
+      await client.query(
+        "SELECT * FROM tutor_turns WHERE session_id=$1 AND id=$2 FOR UPDATE",
+        [id, input.turnId],
+      )
+    ).rows[0];
+    if (existing) {
+      // The same id is the same logical action: it is only run again when its earlier run did not deliver.
+      const interrupted =
+        existing.status === "pending" &&
+        Date.now() -
+          new Date(
+            existing.evidence?.startedAt ?? existing.created_at,
+          ).getTime() >
+          PENDING_MS;
+      const tries = existing.evidence?.tries ?? 1;
+      if (
+        !(existing.status === "retryable" || interrupted) ||
+        tries >= MAX_TRIES
+      )
+        return null;
+      await client.query(
+        "UPDATE tutor_turns SET status='pending',reply=NULL,evidence=$3,completed_at=NULL WHERE session_id=$1 AND id=$2",
+        [
+          id,
+          input.turnId,
+          JSON.stringify({ tries: tries + 1, startedAt: now() }),
+        ],
+      );
+      return {
+        row,
+        state,
+        request: existing.request,
+        revision: existing.revision,
+        tries: tries + 1,
+      };
+    }
+    if (MODEL_ACTIONS.includes(input.action)) {
+      const inflight: TurnRow[] = (
+        await client.query(
+          "SELECT * FROM tutor_turns WHERE session_id=$1 AND status='pending' AND kind<>'run'",
+          [id],
+        )
+      ).rows;
+      if (
+        inflight.some(
+          (t) =>
+            Date.now() -
+              new Date(t.evidence?.startedAt ?? t.created_at).getTime() <
+            PENDING_MS,
+        )
+      )
+        throw new AppError(
+          409,
+          "A reply is still being prepared. Your work is saved.",
+          "reply_pending",
+        );
+    }
+    if (input.revision !== row.revision)
+      throw new AppError(
+        409,
+        "Your attempt changed in another tab. Reload to continue from the latest saved version.",
+        "revision_conflict",
+      );
+    const revision =
+      input.draft === row.draft ? row.revision : row.revision + 1;
+    const request = {
+      action: input.action,
+      message: input.message,
+      selection: input.selection,
+      input: input.input,
+      stepIndex: input.stepIndex,
+      draft: input.draft,
+      version: state.version,
+    };
+    if (
+      input.action === "step" ||
+      input.action === "all_steps" ||
+      input.action === "why"
+    ) {
+      const reply = revealSteps(
+        state,
+        await getPlan(owner, state.planKey),
+        input.action === "step"
+          ? "next"
+          : input.action === "all_steps"
+            ? "all"
+            : "why",
+        input.turnId,
+        row.kind === "followup",
+        input.stepIndex,
+      );
+      await insertTurn(client, row, {
+        id: input.turnId,
+        kind: "reveal",
+        status: "delivered",
+        revision,
+        request,
+        reply,
+        evidence: null,
+      });
+      await saveState(client, row, { state, draft: input.draft, revision });
       return null;
     }
-    if (decision.needsModel && aiAvailable()) {
-      await insertTurn(client, row, { id: input.turnId, kind: "ask", status: "pending", revision, request, reply: null, evidence: null });
-      await saveState(client, row, { draft: input.draft, revision });
-      return { decision, revision, task, data, row };
+    if (input.action === "check") {
+      // The attempt is on record before anything evaluates it.
+      state.attempts.push({
+        turnId: input.turnId,
+        revision,
+        at: now(),
+        helpBefore: [...new Set(state.help.map((h) => h.kind))],
+        output: "pending",
+        passed: 0,
+        total: 0,
+        verdict: "none",
+        constraints: "not_assessed",
+        idea: "not_assessed",
+        basis: "none",
+      });
     }
-    const reply = decision.needsModel ? { ...decision.reply, notice: "The tutor model is not configured, so this reply used rules only." } : decision.reply;
-    await insertTurn(client, row, { id: input.turnId, kind: decision.attempt ? "attempt" : "ask", status: "delivered", revision, request, reply, evidence: { ...decision.evidence, help: decision.help } });
-    await saveState(client, row, { ...finish(row, decision.state, decision.solved), draft: input.draft, revision });
-    return null;
+    await insertTurn(client, row, {
+      id: input.turnId,
+      kind: input.action,
+      status: "pending",
+      revision,
+      request,
+      reply: null,
+      evidence: { tries: 1, startedAt: now() },
+    });
+    await saveState(client, row, { state, draft: input.draft, revision });
+    return { row, state, request, revision, tries: 1 };
   });
-  if (!waiting) return view(pool, owner, id);
+  if (started) await finishTurn(owner, id, input.turnId, started);
+  return view(pool, owner, id);
+}
 
-  // The provider is called outside any transaction; its reply is applied only if the attempt has not moved on.
-  const { decision, revision, task, data, row } = waiting;
-  const steps = stepsOf(row, task);
-  // Reviewed problems have more than one reference form; none of them may leak.
-  const hidden = row.state.pack ? [...steps, ...task.steps((row.state.pack.form + 1) % 2).filter(s => !steps.some(t => t.code === s.code))] : steps;
-  const context = {
-    problem: row.problem_text, draft: input.draft, message: input.message, narrow: decision.needsModel === "narrow",
-    reference: steps.length ? { steps: hidden.map(s => ({ expression_or_code: s.code ?? s.show, action: s.show })), finalAnswer: data?.finalAnswer ?? "", assumptions: data?.assumptions ?? [] } : null,
-    referenceUncertain: row.state.reference.status !== "ready", revealedSteps: row.state.reveals.steps, solutionShown: row.state.reveals.full,
+async function finishTurn(
+  owner: string,
+  id: string,
+  turnId: string,
+  s: Started,
+) {
+  const began = Date.now();
+  let outcome: Outcome,
+    diagnostics: Record<string, unknown> = {};
+  try {
+    const result =
+      s.request.action === "run"
+        ? await runAction(s)
+        : await modelAction(owner, turnId, s);
+    outcome = result.outcome;
+    diagnostics = result.diagnostics;
+  } catch (error) {
+    outcome = {
+      status: "retryable",
+      notice:
+        "Something went wrong while preparing this reply. Your work is saved.",
+      retryAfter: null,
+      classification: "internal",
+    };
+    diagnostics = { error: (error as Error).message };
+  }
+  await transaction(async (client) => {
+    const current = await ownSession(client, owner, id, true);
+    const { rows } = await client.query(
+      "SELECT status,evidence FROM tutor_turns WHERE session_id=$1 AND id=$2 FOR UPDATE",
+      [id, turnId],
+    );
+    if (
+      rows[0]?.status !== "pending" ||
+      (rows[0].evidence?.tries ?? 1) !== s.tries
+    )
+      return;
+    if (outcome.status !== "delivered") {
+      await client.query(
+        "UPDATE tutor_turns SET status=$3,reply=$4,evidence=$5,completed_at=now() WHERE session_id=$1 AND id=$2",
+        [
+          id,
+          turnId,
+          s.tries >= MAX_TRIES && outcome.status === "retryable"
+            ? "failed"
+            : outcome.status,
+          JSON.stringify({
+            notice: outcome.notice,
+            retryAfter: outcome.retryAfter,
+          }),
+          JSON.stringify({
+            tries: s.tries,
+            classification: outcome.classification,
+          }),
+        ],
+      );
+      return;
+    }
+    const state = upgrade(current),
+      earlier = current.draft !== s.request.draft;
+    const applied = outcome.apply?.(state, earlier);
+    await client.query(
+      "UPDATE tutor_turns SET status='delivered',reply=$3,evidence=$4,completed_at=now() WHERE session_id=$1 AND id=$2",
+      [
+        id,
+        turnId,
+        JSON.stringify(outcome.reply),
+        JSON.stringify({
+          ...outcome.evidence,
+          tries: s.tries,
+          fromEarlierDraft: earlier,
+        }),
+      ],
+    );
+    await saveState(client, current, {
+      state,
+      stage: applied && applied.solved ? "solved" : current.stage,
+    });
+  });
+  // Diagnostics name the stage, the evidence basis and timings; they never carry student text or code.
+  logger.info(
+    {
+      stage: "tutor_turn",
+      turnId,
+      action: s.request.action,
+      outcome: outcome.status,
+      tries: s.tries,
+      ms: Date.now() - began,
+      ...(outcome.status === "delivered"
+        ? { reply: outcome.reply.kind, basis: outcome.reply.basis }
+        : { classification: outcome.classification }),
+      ...diagnostics,
+    },
+    "tutor turn finished",
+  );
+}
+
+async function runAction(
+  s: Started,
+): Promise<{ outcome: Outcome; diagnostics: Record<string, unknown> }> {
+  const input = String(s.request.input ?? "").trim();
+  const result = await runPython({
+    code: s.request.draft,
+    calls: input ? [{ expr: input, trace: true }] : [],
+    traceRows: 60,
+  });
+  const run = runView(input || null, result);
+  const text =
+    run.status === "ok"
+      ? input
+        ? "Your code was run on that input."
+        : "Your code was run from top to bottom."
+      : run.status === "syntax"
+        ? "Your code could not start because it does not parse as Python."
+        : run.status === "unavailable"
+          ? "The code runner is not available right now. Your code was not run."
+          : run.status === "timeout" || run.status === "stopped"
+            ? "The run was stopped before it finished."
+            : "Your code raised an error on that input.";
+  return {
+    outcome: {
+      status: "delivered",
+      kind: "run",
+      reply: {
+        ...note(text, "run"),
+        run,
+        basis: run.status === "unavailable" ? "none" : "executed",
+      },
+      evidence: { runnerMs: result.ms, runStatus: run.status },
+    },
+    diagnostics: { runnerMs: result.ms, runStatus: run.status },
   };
-  let validated: ReturnType<typeof validateTutorOutput> | null = null, notice: string | null = null, requestId: string | undefined;
-  let retryable = false;
+}
+
+const HELP_FOR: Record<string, string | null> = {
+  answer: "scoped_answer",
+  explain: "explanation",
+  hint: "hint",
+  ask: null,
+  predict: "counterexample",
+  review_prediction: "feedback",
+  assess: "feedback",
+};
+const KIND_FOR: Record<string, Reply["kind"]> = {
+  answer: "answer",
+  explain: "explain",
+  hint: "hint",
+  ask: "question",
+  predict: "predict",
+  review_prediction: "answer",
+  assess: "assess",
+};
+
+async function modelAction(
+  owner: string,
+  turnId: string,
+  s: Started,
+): Promise<{ outcome: Outcome; diagnostics: Record<string, unknown> }> {
+  const { request, row, state } = s,
+    action = request.action as TurnContext["action"];
+  let planRow = await getPlan(owner, state.planKey);
+  const waitBegan = Date.now();
+  if (planRow?.status === "preparing") {
+    await waitForPlan(planRow, 75_000);
+    planRow = await getPlan(owner, state.planKey);
+  }
+  const plan = planRow?.status === "ready" ? planRow.plan : null,
+    check = planRow?.status === "ready" ? planRow.checks : null;
+  const runBegan = Date.now();
+  const evidence =
+    plan && check && planRow
+      ? await gatherEvidence(planRow.id, plan, check, request.draft)
+      : null;
+  const runnerMs = Date.now() - runBegan;
+  const { rows: history } = await pool.query(
+    "SELECT * FROM tutor_turns WHERE session_id=$1 AND status='delivered' AND id<>$2 ORDER BY seq DESC LIMIT 8",
+    [row.id, turnId],
+  );
+  const lastModel = (history as TurnRow[]).find(
+    (t) => t.reply?.basis === "model",
+  );
+  const pending =
+    state.pending && state.pending.revision === s.revision
+      ? state.pending
+      : null;
+  const ctx: TurnContext = {
+    hasPendingPrediction: !!pending,
+    plan,
+    check,
+    dependable: dependable(plan, check, state),
+    evidence,
+    action,
+    draft: request.draft,
+    message: request.message ?? "",
+    selection: request.selection?.text ?? "",
+    problem: row.problem_text,
+    stepsShown: state.reveals.steps,
+    fullShown: state.reveals.full,
+    noCode: state.prefs.noCode,
+    followUp: row.kind === "followup",
+    lastMove:
+      lastModel?.reply?.kind === "question"
+        ? "ask"
+        : (lastModel?.reply?.kind ?? null),
+  };
+  const diagnostics: Record<string, unknown> = {
+    planWaitMs: runBegan - waitBegan,
+    runnerMs,
+    plan: planRow?.status ?? "missing",
+    codeRun: !!evidence?.ran,
+  };
+
+  const settleAttempt = (st: State, a: Assessment | null, idea: string) => {
+    const attempt = st.attempts.find((x) => x.turnId === turnId);
+    if (attempt && a)
+      Object.assign(attempt, {
+        output: a.output,
+        passed: a.passed,
+        total: a.total,
+        verdict: a.verdict,
+        constraints: a.constraints,
+        idea,
+        basis: a.basis,
+      });
+    else if (attempt && attempt.output === "pending")
+      attempt.output = "not_run";
+  };
+  // When the model gives nothing usable, say only what running the code or the prepared plan supports.
+  const fallback = (classification: string, retryAfter?: unknown): Outcome => {
+    const why = failureNotice(classification, retryAfter);
+    const only = evidenceOnly(ctx);
+    if (only)
+      return {
+        status: "delivered",
+        kind: "check",
+        reply: {
+          ...note(only.text, "assess"),
+          cases: only.cases,
+          assessment: only.assessment,
+          basis: "evidence",
+          notice: `${why} What is shown here comes only from running your code.`,
+        },
+        evidence: { classification, basis: "evidence" },
+        apply: (st) => settleAttempt(st, only.assessment, "not_assessed"),
+      };
+    const untailored = !request.message?.trim() && !request.selection;
+    if (action === "explain" && untailored && plan)
+      return {
+        status: "delivered",
+        kind: "explain",
+        reply: {
+          ...note(plan.concept.explanation, "explain"),
+          basis: "prepared",
+          notice: `${why} This is the explanation prepared for the problem's central idea, not a reply to your wording.`,
+        },
+        evidence: { classification, basis: "prepared" },
+        apply: (st) => addHelp(st, "explanation", turnId),
+      };
+    const foothold = plan?.footholds[state.reveals.footholds];
+    if (
+      action === "hint" &&
+      untailored &&
+      foothold &&
+      !(state.prefs.noCode && containsCode(foothold))
+    )
+      return {
+        status: "delivered",
+        kind: "hint",
+        reply: {
+          ...note(foothold, "hint"),
+          basis: "prepared",
+          notice: `${why} This is a general starting point prepared for the problem, not a reading of your work.`,
+        },
+        evidence: { classification, basis: "prepared" },
+        apply: (st) => {
+          st.reveals.footholds += 1;
+          addHelp(st, "hint", turnId);
+        },
+      };
+    const configured = classification !== "configuration";
+    return {
+      status: configured ? "retryable" : "failed",
+      classification,
+      retryAfter: typeof retryAfter === "string" ? retryAfter : null,
+      notice: configured
+        ? `${why} Your question and your work are saved; nothing was counted as help.`
+        : "The tutor model is not configured on this server, so it cannot answer. Your work is saved, and you can still run your code.",
+    };
+  };
+  if (!aiAvailable())
+    return { outcome: fallback("configuration"), diagnostics };
+
+  const shownCases = (t: TurnRow) =>
+    (t.reply?.cases ?? []).map((c: CaseView) => ({
+      input: c.input,
+      expected: c.expected,
+      returned: c.returned,
+      error: c.error,
+    }));
+  const payload = {
+    assignment: row.problem_text,
+    plan: plan
+      ? {
+          status: ctx.dependable ? "dependable" : "not_dependable",
+          open_question:
+            plan.ambiguity && !clarified(state)
+              ? plan.ambiguity.question
+              : null,
+          summary: plan.summary,
+          language: plan.language,
+          stated_language: plan.stated_language,
+          constraints: plan.constraints,
+          concept: plan.concept,
+          footholds: plan.footholds,
+          decisions: plan.decisions,
+          ...(action === "check" ? {
+            alternatives: plan.alternatives,
+            private_reference: plan.reference,
+          } : {}),
+        }
+      : {
+          status:
+            planRow?.status === "failed" ? "preparation_failed" : "not_ready",
+        },
+    conversation: (history as TurnRow[])
+      .filter((t) => action !== "check" || t.request?.draft === request.draft)
+      .reverse()
+      .map((t) => ({
+        student: t.request?.message || t.request?.action,
+        selection: t.request?.selection?.text ?? null,
+        tutor: t.reply?.text ?? "",
+        tutor_move: t.reply?.kind,
+        cases_shown: shownCases(t),
+        run_shown: t.reply?.run
+          ? {
+              input: t.reply.run.input,
+              returned: t.reply.run.returned,
+              printed: t.reply.run.printed,
+              error: t.reply.run.error,
+            }
+          : null,
+        steps_shown: (t.reply?.steps ?? []).map((st: StepView) => st.action),
+        about_an_earlier_draft: t.request?.draft !== request.draft,
+      })),
+    disclosure: {
+      steps_shown: state.reveals.steps,
+      full_solution_shown: state.reveals.full,
+      no_code_preference: state.prefs.noCode,
+      help_given: [...new Set(state.help.map((h) => h.kind))],
+    },
+    evidence:
+      evidence && plan && check
+        ? evidenceForModel(plan, check, evidence)
+        : null,
+    pending_prediction: pending
+      ? pending.cases.map((c) => ({
+          input: c.input,
+          expected: c.expected,
+          actually_returned: c.returned,
+          error: c.error,
+        }))
+      : null,
+    independent_practice: row.kind === "followup",
+    student: {
+      request: action,
+      message: request.message ?? "",
+      selection: request.selection ?? null,
+      draft: request.draft,
+    },
+  };
+  let requestId: string | undefined;
+  const modelBegan = Date.now();
   try {
     requestId = await reserveInference(owner, "tutor_turn");
-    const result = await requestStructured(TUTOR_PROMPT, {
-      problem: context.problem, private_reference: context.reference, learner_attempt: input.draft, learner_message: input.message,
-      requested_help: input.help, narrow_request: context.narrow, steps_already_shown: context.revealedSteps, solution_shown: context.solutionShown,
-      reference_is_dependable: !context.referenceUncertain,
-    }, reviewModel(), undefined, tutorTurnJsonSchema);
-    validated = validateTutorOutput(result.output, context);
-    if (validated.ok) await finishInference(requestId, result);
-    else {
-      // Only the names of the failed checks are kept; learner text and the rejected reply are not.
-      await failInference(requestId, new AppError(503, "Tutor reply rejected by validation.", "invalid_output", { validationCause: validated.reasons.join(","), model: result.model, usage: result.usage }));
-      notice = failureNotice("invalid_output");
+    const result = await requestStructured(
+      TUTOR_PROMPT,
+      payload,
+      reviewModel(),
+      undefined,
+      tutorJsonSchema,
+    );
+    diagnostics.modelMs = Date.now() - modelBegan;
+    diagnostics.model = result.model;
+    const valid = validateTutor(result.output, ctx);
+    if (!valid.ok) {
+      // Only the names of the failed checks are kept; the rejected reply and student text are not.
+      await failInference(
+        requestId,
+        new AppError(
+          503,
+          "Tutor reply rejected by validation.",
+          "invalid_output",
+          {
+            validationCause: valid.reasons.join(","),
+            model: result.model,
+            usage: result.usage,
+          },
+        ),
+      );
+      diagnostics.validation = valid.reasons;
+      return { outcome: fallback("invalid_output"), diagnostics };
     }
-  } catch (error) {
-    if (requestId) await failInference(requestId, error);
-    const e = error instanceof AppError ? error : new AppError(503, "Tutor model unavailable.", "unknown");
-    retryable = ["timeout", "transport", "provider_failure"].includes(e.classification);
-    notice = failureNotice(e.classification, e.diagnostics.retryAfter);
-  }
-  await transaction(async client => {
-    const current = await ownSession(client, owner, id, true);
-    const { rows } = await client.query("SELECT status FROM tutor_turns WHERE session_id=$1 AND id=$2 FOR UPDATE", [id, input.turnId]);
-    if (rows[0]?.status !== "pending") return;
-    if (current.revision !== revision) {
-      await client.query("UPDATE tutor_turns SET status='stale',completed_at=now() WHERE session_id=$1 AND id=$2", [id, input.turnId]);
-      return;
-    }
-    if (retryable) {
-      await client.query("UPDATE tutor_turns SET status='unavailable',completed_at=now(),reply=$1 WHERE session_id=$2 AND id=$3",
-        [JSON.stringify({ notice: "The tutor couldn’t finish answering. Your work is saved." }), id, input.turnId]);
-      return;
-    }
-    let state = structuredClone(current.state), reply: Reply & { notice?: string }, solved = false, kind = "ask";
-    let evidence: Record<string, unknown> = { ...decision.evidence, basis: "rule_fallback" };
-    if (validated?.ok && !(validated.reply.action === "clarify" && state.clarified)) {
-      reply = validated.reply; evidence = validated.evidence; solved = validated.solved;
-      state.clarified = reply.action === "clarify";
-      const judged = ["verdict", "compare_cases", "test_method"].includes(reply.action) && (reply.assessment === "supported" || reply.assessment === "contradicted");
-      if (judged) {
-        kind = "attempt";
-        recordAttempt(state, revision, { target: String(evidence.target ?? ""), targetEvidence: evidence.targetEvidence === "demonstrated" ? "demonstrated" : "unassessed" }, solved ? "supported" : reply.assessment === "supported" ? "supported_outcome" : "contradicted");
+    await finishInference(requestId, result);
+    const out = valid.output;
+    diagnostics.move = out.move;
+    const common = (st: State) => {
+      if (out.preference !== "none")
+        st.prefs.noCode = out.preference === "no_code";
+      if (out.decision && out.decision_basis === "difficulty" && out.quote) {
+        st.target = {
+          decision: out.decision,
+          name: plan!.decisions.find((d) => d.id === out.decision)!.name,
+          basis: "difficulty",
+          quote: out.quote,
+          turnId,
+        };
       }
-      const help = HELP_FOR_ACTION[reply.action] ?? null;
-      if (help) state.help.push(help);
-      if (solved) {
-        state.observation = { target: String(evidence.target ?? ""), evidence: evidence.targetEvidence === "demonstrated" ? "demonstrated" : "unassessed",
-          afterCounterexample: state.help.includes("counterexample"), help: [...new Set(state.help.filter(h => h !== "feedback"))], uncertain: true };
-        state.followUp = { status: "available", target: String(evidence.target ?? ""), taskId: null, note: "", generated: null };
-      }
-    } else {
-      // Nothing from the provider may be shown: fall back to the rule reply, which never contains a verdict.
-      state = decision.state; reply = { ...decision.reply, notice: notice ?? failureNotice("invalid_output") };
+      if (out.move === "review_prediction" && pending && st.pending?.turnId === pending.turnId)
+        st.pending = null;
+    };
+    if (out.move === "show_step" || out.move === "show_all_steps") {
+      const copy = structuredClone(state);
+      const reply = revealSteps(
+        copy,
+        planRow,
+        out.move === "show_step" ? "next" : "all",
+        turnId,
+        row.kind === "followup",
+      );
+      return {
+        diagnostics,
+        outcome: {
+          status: "delivered",
+          kind: "reveal",
+          reply,
+          evidence: { basis: "prepared", move: out.move },
+          apply: (st) => {
+            common(st);
+            Object.assign(st, { reveals: copy.reveals, faded: copy.faded });
+            st.help.push(...copy.help.slice(state.help.length));
+          },
+        },
+      };
     }
-    await client.query("UPDATE tutor_turns SET status='delivered',kind=$3,reply=$4,evidence=$5,completed_at=now() WHERE session_id=$1 AND id=$2",
-      [id, input.turnId, kind, JSON.stringify(reply), JSON.stringify(evidence)]);
-    await saveState(client, current, finish(current, state, solved));
-  });
-  return view(pool, owner, id);
-}
-
-export async function reveal(owner: string, id: string, input: { turnId: string; amount: "next" | "all" | "why"; index?: number }) {
-  await transaction(async client => {
-    const row = await ownSession(client, owner, id, true);
-    if ((await client.query("SELECT 1 FROM tutor_turns WHERE session_id=$1 AND id=$2", [id, input.turnId])).rowCount) return;
-    const { task } = await taskFor(client, row);
-    const shown = revealSteps(row.state, stepsOf(row, task), input.amount, row.kind, input.index);
-    if (shown.help) shown.state.help.push(shown.help);
-    await insertTurn(client, row, { id: input.turnId, kind: "reveal", status: "delivered", revision: row.revision,
-      request: { help: input.amount === "all" ? "all_steps" : input.amount === "why" ? "why" : "step", index: input.index ?? null }, reply: shown.reply, evidence: { help: shown.help } });
-    await saveState(client, row, { state: shown.state });
-  });
-  return view(pool, owner, id);
-}
-
-async function proposeVariant(owner: string, parent: Row, task: Task): Promise<{ variant: Variant } | { note: string }> {
-  const steps = stepsOf(parent, task);
-  const unavailable = (why: string) => ({ note: `A checked follow-up is not available for this problem. ${why}` });
-  let requestId: string | undefined;
-  try {
-    requestId = await reserveInference(owner, "tutor_variant");
-    const proposal = await requestStructured(VARIANT_PROMPT, { original_problem: parent.problem_text, reasoning_target: parent.state.followUp.target ?? "",
-      original_solution_outline: steps.map(s => s.show) }, reviewModel(), undefined, variantJsonSchema);
-    const defects = variantDefects(proposal.output, parent.problem_text, parent.state.followUp.target ?? "");
-    if (defects.length) {
-      await failInference(requestId, new AppError(503, "Follow-up proposal rejected.", "invalid_output", { validationCause: defects.join(","), model: proposal.model, usage: proposal.usage }));
-      return unavailable("The proposed problem did not pass its checks, so it was not shown.");
-    }
-    await finishInference(requestId, proposal);
-    const variant = variantSchema.parse(proposal.output);
-    requestId = await reserveInference(owner, "tutor_variant_check");
-    const check = await requestStructured(VERIFY_PROMPT, { problem: variant.prompt, inputs: [variant.check_input, variant.shortcut_input] }, reviewModel(), undefined, verifyJsonSchema);
-    if (!verifierAgrees(variant, check.output)) {
-      await failInference(requestId, new AppError(503, "Follow-up answer check disagreed.", "invalid_output", { validationCause: "inconsistent_answer", model: check.model, usage: check.usage }));
-      return unavailable("Its answer could not be confirmed independently, so it was not shown.");
-    }
-    await finishInference(requestId, check);
-    return { variant };
-  } catch (error) {
-    if (requestId) await failInference(requestId, error);
-    const e = error instanceof AppError ? error : new AppError(503, "Follow-up unavailable.", "unknown");
-    return unavailable(failureNotice(e.classification, e.diagnostics.retryAfter));
-  }
-}
-
-export async function startFollowUp(owner: string, parentId: string) {
-  const parent = await ownSession(pool, owner, parentId);
-  if (parent.kind !== "original" || parent.stage !== "solved") throw new AppError(409, "Finish the original problem before starting a follow-up.");
-  const { rows: existing } = await pool.query("SELECT id FROM tutor_sessions WHERE parent_id=$1 AND owner_id=$2 ORDER BY attempt DESC LIMIT 1", [parentId, owner]);
-  if (existing[0]) return view(pool, owner, existing[0].id);
-  const follow = parent.state.followUp;
-  if (follow.status !== "available") return view(pool, owner, parentId);
-  const reviewed = follow.taskId ? getTask(follow.taskId) : null;
-  let generated: Variant | null = null;
-  if (!reviewed) {
-    const { task } = await taskFor(pool, parent);
-    const proposal = aiAvailable() ? await proposeVariant(owner, parent, task)
-      : { note: "A checked follow-up is not available for this problem. It needs the tutor model, which is not configured." };
-    if ("note" in proposal) {
-      await transaction(async client => {
-        const current = await ownSession(client, owner, parentId, true);
-        await saveState(client, current, { state: { ...current.state, followUp: { ...current.state.followUp, status: "unavailable", note: proposal.note } } });
+    if (out.move === "run") {
+      const ran = await runAction({
+        ...s,
+        request: { ...request, input: out.run_input },
       });
-      return view(pool, owner, parentId);
+      return {
+        diagnostics: { ...diagnostics, ...ran.diagnostics },
+        outcome:
+          ran.outcome.status === "delivered"
+            ? { ...ran.outcome, apply: common }
+            : ran.outcome,
+      };
     }
-    generated = proposal.variant;
+    const revealed = pending && out.move === "review_prediction" ? pending.cases : [];
+    const reply: Reply = {
+      kind: KIND_FOR[out.move]!,
+      text: out.text,
+      scope: out.scope || null,
+      quote: out.quote || null,
+      cases: [
+        ...revealed,
+        ...valid.cases.filter((c) => !revealed.some((r) => r.id === c.id)),
+      ],
+      run: null,
+      steps: [],
+      assessment: valid.assessment,
+      basis: "model",
+    };
+    return {
+      diagnostics,
+      outcome: {
+        status: "delivered",
+        kind: action,
+        reply,
+        evidence: {
+          basis: valid.assessment?.basis ?? "model",
+          move: out.move,
+          decision: out.decision,
+          idea: out.idea,
+          usage: result.usage,
+        },
+        apply: (st, earlier) => {
+          common(st);
+          const help = HELP_FOR[out.move];
+          if (help && !(out.move === "assess" && action === "check"))
+            addHelp(st, help, turnId);
+          if (out.move === "predict" && !earlier)
+            st.pending = {
+              turnId,
+              revision: s.revision,
+              cases: out.show_cases
+                .map((cid) => evidenceCase(plan!, check!, evidence!, cid))
+                .filter((c): c is CaseView => !!c),
+            };
+          settleAttempt(st, valid.assessment, out.idea);
+          if (!valid.solved || earlier) return;
+          if (row.kind === "original")
+            st.followUp = { status: "available", note: "" };
+          if (!st.target && plan) {
+            const d =
+              plan.decisions.find((x) => x.id === out.decision) ??
+              plan.decisions[0]!;
+            st.target = {
+              decision: d.id,
+              name: d.name,
+              basis: "demonstrated",
+              quote: out.quote,
+              turnId,
+            };
+          }
+          return { solved: true };
+        },
+      },
+    };
+  } catch (error) {
+    if (requestId) await failInference(requestId, error);
+    const e =
+      error instanceof AppError
+        ? error
+        : new AppError(503, "Tutor model unavailable.", "unknown");
+    diagnostics.modelMs = Date.now() - modelBegan;
+    return {
+      outcome: fallback(e.classification, e.diagnostics.retryAfter),
+      diagnostics,
+    };
   }
-  const childId = await transaction(async client => {
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`tutor-start:${owner}`]);
-    const { rows: again } = await client.query("SELECT id FROM tutor_sessions WHERE parent_id=$1 AND owner_id=$2 LIMIT 1", [parentId, owner]);
-    if (again[0]) return again[0].id as string;
-    const variantId = reviewed ? reviewed.id : `generated-${randomUUID()}`;
-    // A reviewed follow-up the learner has already met is reopened as a repeat, never as a fresh first attempt.
-    const seen: Row[] = (await client.query("SELECT * FROM tutor_sessions WHERE owner_id=$1 AND kind='followup' AND variant_id=$2 ORDER BY attempt DESC", [owner, variantId])).rows;
-    const state = initialState();
-    if (reviewed) state.pack = { taskId: reviewed.id, params: { lower: null }, form: 0 };
-    state.followUp.generated = generated;
-    state.reference = { status: "ready", note: reviewed ? "Reviewed practice problem." : "Model-proposed practice problem; its answer was re-solved independently, not reviewed by a person." };
-    state.prior = { solutionSeen: seen.some(s => s.state.reveals.full), earlierAttempts: seen.length, parentSteps: parent.state.reveals.steps,
-      earlierHelp: [...new Set(seen.flatMap(s => [...s.state.help, ...s.state.prior.earlierHelp]).filter(h => h !== "feedback"))] };
-    const newId = randomUUID();
-    await client.query(`INSERT INTO tutor_sessions(id,owner_id,parent_id,kind,pack_id,variant_id,attempt,mode,problem_text,state)
-      VALUES($1,$2,$3,'followup',$4,$5,$6,'try',$7,$8)`,
-      [newId, owner, parentId, reviewed?.id ?? null, variantId, seen.length + 1, reviewed ? reviewed.prompt! : generated!.prompt, JSON.stringify(state)]);
-    return newId;
-  });
-  return view(pool, owner, childId);
+}
+function evidenceCase(
+  plan: Plan,
+  check: PlanCheck,
+  evidence: Evidence,
+  id: string,
+): CaseView | null {
+  const c = check.cases.find((x) => x.id === id),
+    r = evidence.results.find((x) => x.id === id);
+  if (!c || !r) return null;
+  return {
+    id,
+    input: callInput(plan, c.args),
+    expected: c.expected,
+    returned: r.status === "ok" ? (r.returned ?? null) : null,
+    printed: r.printed || null,
+    error: r.error ? `${r.error.type}: ${r.error.message}` : null,
+    outcome:
+      r.status === "ok"
+        ? r.match
+          ? "match"
+          : "mismatch"
+        : r.status === "step_limit"
+          ? "stopped"
+          : "error",
+  };
+}
+
+// The draft exactly as it was when a turn was sent, so a reply can be read against the code it was about.
+export async function turnDraft(owner: string, id: string, turnId: string) {
+  await ownSession(pool, owner, id);
+  const { rows } = await pool.query(
+    "SELECT request,revision FROM tutor_turns WHERE session_id=$1 AND id=$2",
+    [id, turnId],
+  );
+  if (!rows[0] || typeof rows[0].request?.draft !== "string")
+    throw new AppError(404, "That earlier draft was not kept.");
+  return {
+    turnId,
+    revision: rows[0].revision as number,
+    draft: rows[0].request.draft as string,
+  };
+}
+
+export async function startFollowUp(owner: string, sessionId: string) {
+  const from = await ownSession(pool, owner, sessionId);
+  const parent =
+    from.kind === "followup" && from.parent_id
+      ? await ownSession(pool, owner, from.parent_id)
+      : from;
+  const pstate = upgrade(parent);
+  if (parent.stage !== "solved")
+    throw new AppError(
+      409,
+      "Finish the original problem before starting a new one.",
+    );
+  if (from.kind === "followup" && upgrade(from).attempts.length === 0)
+    return view(pool, owner, from.id);
+  const lock = await pool.connect();
+  try {
+    const { rows: got } = await lock.query(
+      "SELECT pg_try_advisory_lock(hashtext($1)) locked",
+      [`tutor-follow:${parent.id}`],
+    );
+    if (!got[0].locked)
+      throw new AppError(
+        409,
+        "A new problem is already being prepared.",
+        "reply_pending",
+      );
+    const children: Row[] = (
+      await pool.query(
+        "SELECT * FROM tutor_sessions WHERE parent_id=$1 AND owner_id=$2 ORDER BY attempt DESC",
+        [parent.id, owner],
+      )
+    ).rows;
+    const open = children.find(
+      (c) => upgrade(c).attempts.length === 0 && c.stage !== "solved",
+    );
+    if (open) return view(pool, owner, open.id);
+    const unavailable = async (why: string) => {
+      await transaction(async (client) => {
+        const current = await ownSession(client, owner, parent.id, true);
+        await saveState(client, current, {
+          state: {
+            ...upgrade(current),
+            followUp: {
+              status: "unavailable",
+              note: `A checked new problem is not available right now. ${why}`,
+            },
+          },
+        });
+      });
+      return view(pool, owner, sessionId);
+    };
+    const planRow = await getPlan(owner, pstate.planKey);
+    const plan = planRow?.status === "ready" ? planRow.plan : null;
+    if (!plan)
+      return unavailable("The tutor has no plan for the original problem.");
+    if (!aiAvailable())
+      return unavailable("It needs the tutor model, which is not configured.");
+    const decision =
+      plan.decisions.find((d) => d.id === pstate.target?.decision) ??
+      plan.decisions[0]!;
+    const basis = pstate.target?.basis ?? "demonstrated";
+    let accepted: {
+        variant: ReturnType<typeof followSchema.parse>;
+        check: PlanCheck;
+      } | null = null,
+      defects: string[] = [],
+      failedExamples: { args: string; expected: string; note: string }[] = [],
+      failure = "";
+    for (let attempt = 0; attempt < 2 && !accepted; attempt++) {
+      let requestId: string | undefined;
+      try {
+        requestId = await reserveInference(owner, "tutor_followup");
+        const result = await requestStructured(
+          FOLLOW_PROMPT,
+          {
+            original_problem: parent.problem_text,
+            target_decision: {
+              name: decision.name,
+              description: decision.description,
+            },
+            why_this_decision:
+              basis === "difficulty"
+                ? "the student had trouble with it"
+                : "the student used it in their solution",
+            original_solution_outline: plan.steps.map((st) => st.action),
+            titles_already_used: children.map((c) =>
+              upgrade(c).versions[0]!.text.slice(0, 80),
+            ),
+            rejected_because: defects,
+            previous_case_conflicts: failedExamples,
+          },
+          reviewModel(),
+          undefined,
+          followJsonSchema,
+          7000,
+        );
+        const checked = await variantDefects(
+          result.output,
+          { text: parent.problem_text, plan },
+          decision,
+        );
+        defects = checked.defects;
+        failedExamples = (checked.check?.cases ?? []).filter((c) => c.status === "conflict")
+          .slice(0, 3).map(({ args, expected, note }) => ({ args, expected, note }));
+        if (defects.length || !checked.check) {
+          await failInference(
+            requestId,
+            new AppError(
+              503,
+              "Follow-up proposal rejected.",
+              "invalid_output",
+              {
+                validationCause: defects.join(","),
+                model: result.model,
+                usage: result.usage,
+              },
+            ),
+          );
+          failure =
+            "The proposed problem did not pass its checks, so it was not shown.";
+        } else {
+          await finishInference(requestId, result);
+          accepted = {
+            variant: followSchema.parse(result.output),
+            check: checked.check,
+          };
+        }
+      } catch (error) {
+        if (requestId) await failInference(requestId, error);
+        const e =
+          error instanceof AppError
+            ? error
+            : new AppError(503, "Follow-up unavailable.", "unknown");
+        failure = failureNotice(e.classification, e.diagnostics.retryAfter);
+        break;
+      }
+    }
+    logger.info(
+      {
+        stage: "tutor_followup",
+        outcome: accepted ? "accepted" : "rejected",
+        defects,
+      },
+      "follow-up proposal checked",
+    );
+    if (!accepted) return unavailable(failure);
+    const { variant, plan: childPlan } = accepted.variant;
+    const childId = await transaction(async (client) => {
+      const key = planKey(variant.prompt);
+      await client.query(
+        `INSERT INTO tutor_plans(id,owner_id,key,status,job,plan,checks,model,completed_at) VALUES($1,$2,$3,'ready',$4,$5,$6,$7,now())
+        ON CONFLICT (owner_id,key) DO UPDATE SET status='ready',plan=$5,checks=$6,failure=NULL,completed_at=now()`,
+        [
+          randomUUID(),
+          owner,
+          key,
+          randomUUID(),
+          JSON.stringify(childPlan),
+          JSON.stringify(accepted!.check),
+          reviewModel(),
+        ],
+      );
+      const state = fresh(variant.prompt);
+      state.prior.parentSteps =
+        pstate.reveals.steps + (pstate.legacy?.stepsShown ?? 0);
+      state.basis = {
+        target: decision.id,
+        targetName: decision.name,
+        basis,
+        same: variant.same,
+        changed: variant.changed,
+        shortcut: variant.shortcut,
+      };
+      const newId = randomUUID();
+      await client.query(
+        `INSERT INTO tutor_sessions(id,owner_id,parent_id,kind,variant_id,attempt,mode,problem_text,state) VALUES($1,$2,$3,'followup',$4,$5,'try',$6,$7)`,
+        [
+          newId,
+          owner,
+          parent.id,
+          `generated-${randomUUID()}`,
+          children.length + 1,
+          variant.prompt,
+          JSON.stringify(state),
+        ],
+      );
+      const current = await ownSession(client, owner, parent.id, true);
+      await saveState(client, current, {
+        state: {
+          ...upgrade(current),
+          followUp: { status: "available", note: "" },
+        },
+      });
+      return newId;
+    });
+    prewarmRunner();
+    return view(pool, owner, childId);
+  } finally {
+    await lock.query("SELECT pg_advisory_unlock(hashtext($1))", [
+      `tutor-follow:${parent.id}`,
+    ]);
+    lock.release();
+  }
 }
 
 const HELP_LABEL: Record<string, string> = {
-  scoped_check: "a narrow check of one line or calculation", concept: "a concept explanation", hint: "a hint", step: "one or more worked steps",
-  step_reason: "the reason for a worked step", full_solution: "the full worked solution", counterexample: "a pair of test inputs chosen by the tutor", trace: "a traced example",
+  scoped_answer: "a direct answer to a narrow question",
+  explanation: "an explanation of a term or idea",
+  hint: "a hint",
+  step: "a worked step",
+  step_reason: "the reason for a worked step",
+  full_solution: "the full worked solution",
+  counterexample: "a test input chosen by the tutor",
+  feedback: "feedback on an attempt",
+  scoped_check: "a narrow check of one line or calculation",
+  concept: "a concept explanation",
+  trace: "a traced example",
 };
-const helpList = (kinds: string[]) => [...new Set(kinds)].filter(k => HELP_LABEL[k]).map(k => HELP_LABEL[k]!);
-const named = (target: string) => TARGET_STATEMENTS[target] ?? { name: target || "the central decision", assisted: `Worked out ${target || "the central decision"} after help`, independent: `Showed ${target || "the central decision"}` };
+const helpList = (kinds: string[]) =>
+  [...new Set(kinds)]
+    .filter((k) => HELP_LABEL[k] && k !== "feedback")
+    .map((k) => HELP_LABEL[k]!);
+function attemptPhrase(a: AttemptRecord) {
+  if (a.output === "pending" || a.basis === "none")
+    return "was saved, but it could not be evaluated at the time";
+  const ran = a.basis === "executed" && a.total > 0;
+  const outputs = ran
+    ? a.passed === a.total
+      ? `matched all ${a.total} checked inputs`
+      : `matched ${a.passed} of ${a.total} checked inputs`
+    : "was read by the tutor without running code";
+  const limit =
+    a.constraints === "not_met"
+      ? "; a stated limit was not met"
+      : a.constraints === "met"
+        ? "; the stated limits were judged met"
+        : "";
+  return `${outputs}${limit}`;
+}
 
-function observe(row: Row): { statement: string | null; notes: string[] } {
-  const st = row.state, notes: string[] = [];
-  const first = st.attempts[0], obs = st.observation;
-  if (st.prior.earlierAttempts > 0) notes.push(row.kind === "followup"
-    ? "This problem had been opened before, so this is a repeat and not a fresh first attempt."
-    : "This problem was attempted before; help from earlier attempts is not repeated here.");
-  if (st.prior.solutionSeen) notes.push("The worked solution for this problem had already been opened.");
-  if (obs?.uncertain) notes.push("Assessed by a model and not checked by a rule or a person.");
-  if (row.kind === "original") {
-    if (!obs) return { statement: null, notes };
-    const t = named(obs.target), help = helpList(obs.help);
-    if (obs.evidence === "bypassed") return { statement: `Completed the task by a route that did not call for ${t.name}; that reasoning was not assessed`, notes };
-    if (obs.evidence !== "demonstrated") return { statement: `Completed the task; ${t.name} was not shown in the learner's own words, so it is not assessed`, notes };
-    if (obs.afterCounterexample) return { statement: t.assisted, notes };
-    return { statement: `${t.independent} on this task ${help.length ? `after ${help.join(", ")}` : "without help from this app"}`, notes };
+function observe(
+  row: Row,
+  state: State,
+  hideTarget: boolean,
+): {
+  statement: string | null;
+  notes: string[];
+  firstAttempt: {
+    at: string;
+    unaided: boolean;
+    result: string;
+    turnId: string;
+  } | null;
+} {
+  const notes: string[] = [],
+    first = state.attempts[0] ?? null;
+  if (state.legacy) {
+    const help = helpList(state.legacy.help);
+    notes.push(
+      "Recorded by an earlier version of this app; details from then are limited.",
+    );
+    return {
+      statement: state.legacy.solved
+        ? `Completed${help.length ? ` after ${help.join(", ")}` : ""}`
+        : state.legacy.attempts
+          ? "Attempted, not completed"
+          : null,
+      notes,
+      firstAttempt: null,
+    };
   }
-  if (!first) return { statement: null, notes };
-  const t = named(first.target), help = helpList(first.helpBefore);
-  const where = st.prior.earlierAttempts > 0 ? "on a repeated task" : "on an unfamiliar task";
-  let statement: string;
-  if (first.result === "supported" && first.targetEvidence === "bypassed") statement = `Completed the task by a route that did not call for ${t.name}; that reasoning was not assessed`;
-  else if (first.result === "supported") statement = `${t.independent} ${where} ${first.assistedBefore ? `after ${help.join(", ")}` : "without a hint here"}`;
-  else if (first.result === "supported_outcome") statement = `First attempt reached a correct result ${where} without the requested reason, so the reasoning is not assessed from it`;
-  else if (first.result === "insufficient" || first.result === "outcome_right" || first.result === "outcome_wrong") statement = "First attempt gave a result without a general method, which is not enough to assess the reasoning";
-  else if (first.result === "violates") statement = "First attempt produced correct output but broke a stated rule of the task";
-  else statement = `First attempt ${where} used an approach that fails on some allowed inputs`;
-  const later = helpList(st.help).filter(h => !help.includes(h));
-  if (later.length) notes.push(`Help shown after the first attempt: ${later.join("; ")}.`);
-  if (first.result !== "supported" && row.stage === "solved") notes.push("Reached a valid approach later, in practice after feedback. The first attempt above is kept as it was.");
-  return { statement, notes };
+  if (state.prior.earlierAttempts > 0)
+    notes.push(
+      "This problem had been opened before, so this is a repeat and not a fresh first attempt.",
+    );
+  if (state.prior.solutionSeen)
+    notes.push("The worked solution for this problem had already been opened.");
+  if (state.dispute)
+    notes.push(
+      `You disagreed with this record: "${state.dispute.note}" ${state.dispute.recheck}`,
+    );
+  if (!first)
+    return {
+      statement:
+        row.kind === "followup"
+          ? "Opened; no attempt was submitted, so there is nothing to conclude"
+          : null,
+      notes,
+      firstAttempt: null,
+    };
+  const before = helpList(first.helpBefore),
+    unaided = before.length === 0;
+  const firstAttempt = {
+    at: first.at,
+    unaided,
+    result: attemptPhrase(first),
+    turnId: first.turnId,
+  };
+  const where =
+    row.kind === "followup"
+      ? state.prior.earlierAttempts > 0
+        ? "on a repeated problem"
+        : "on a new problem"
+      : "on this problem";
+  let statement = `First attempt ${where}, ${unaided ? "before any help from this app" : `after ${before.join(", ")}`}: it ${firstAttempt.result}`;
+  const target =
+    row.kind === "followup" ? state.basis?.targetName : state.target?.name;
+  if (target && !hideTarget) {
+    if (row.kind === "followup") {
+      statement +=
+        first.idea === "bypassed"
+          ? `. It reached the answer by a route that does not call for "${target}", so nothing is concluded about that`
+          : first.idea === "shown"
+            ? `. The tutor read it as making this decision on its own: "${target}"`
+            : first.idea === "not_shown"
+              ? `. The tutor read it as not yet making this decision: "${target}"`
+              : "";
+    } else if (state.target?.basis === "difficulty")
+      notes.push(
+        `The tutor read your work as showing difficulty with "${target}"${state.target.quote ? `, from this part: "${state.target.quote}"` : ""}. That is the tutor's reading of one attempt.`,
+      );
+  }
+  const later = helpList(state.help.map((h) => h.kind)).filter(
+    (h) => !before.includes(h),
+  );
+  if (later.length)
+    notes.push(`Help shown after the first attempt: ${later.join("; ")}.`);
+  if (row.stage === "solved" && first.verdict !== "solved")
+    notes.push(
+      `Reached an accepted solution later, on attempt ${state.attempts.findIndex((a) => a.verdict === "solved") + 1 || state.attempts.length}. The first attempt above is kept as it was.`,
+    );
+  if (first.basis !== "executed" && first.basis !== "none")
+    notes.push(
+      "Assessed by the tutor model's reading, not by running code or by a person.",
+    );
+  return { statement, notes, firstAttempt };
 }
 
 export async function learningRecord(owner: string) {
-  const { rows } = await pool.query("SELECT * FROM tutor_sessions WHERE owner_id=$1 ORDER BY created_at DESC, id", [owner]);
-  const sessions = rows as Row[];
-  // Evidence that would name the point of an unfinished follow-up is held back until its first attempt ends.
-  const cueing = new Set(sessions.filter(s => s.kind === "followup" && s.state.attempts.length === 0).map(s => s.parent_id));
-  const entries = [];
-  for (const row of sessions) {
-    const { task } = await taskFor(pool, row);
-    const withheld = cueing.has(row.id) || (row.kind === "followup" && row.state.attempts.length === 0);
-    const { statement, notes } = observe(row);
-    entries.push({
-      sessionId: row.id, kind: row.kind, task: task.label, attempt: row.attempt, startedAt: new Date(row.created_at).toISOString(),
-      status: row.stage === "solved" ? "completed" : "in_progress",
-      // For a follow-up this is the help shown before its first attempt; later help is listed in the notes.
-      help: withheld ? [] : row.kind === "followup" ? helpList(row.state.attempts[0]?.helpBefore ?? row.state.help) : helpList(row.state.help),
-      observation: withheld ? null : statement,
-      notes: withheld ? ["Details are held back until the first attempt on your current follow-up is finished."] : notes,
-      withheld,
+  const sessions: Row[] = (
+    await pool.query(
+      "SELECT * FROM tutor_sessions WHERE owner_id=$1 ORDER BY created_at DESC, id",
+      [owner],
+    )
+  ).rows;
+  const states = new Map(sessions.map((s) => [s.id, upgrade(s)]));
+  // What a new problem was chosen to exercise stays private until its first attempt is in.
+  const cueing = new Set(
+    sessions
+      .filter(
+        (s) => s.kind === "followup" && states.get(s.id)!.attempts.length === 0,
+      )
+      .map((s) => s.parent_id),
+  );
+  const titles = new Map<string, string>();
+  for (const s of sessions)
+    titles.set(
+      s.id,
+      (await getPlan(owner, states.get(s.id)!.planKey))?.plan?.title ??
+        (s.kind === "followup"
+          ? "A new problem"
+          : s.problem_text.split("\n")[0]!.slice(0, 80)),
+    );
+  const entries = sessions.map((row) => {
+    const state = states.get(row.id)!;
+    const hide =
+      cueing.has(row.id) ||
+      (row.kind === "followup" && state.attempts.length === 0);
+    const { statement, notes, firstAttempt } = observe(row, state, hide);
+    return {
+      sessionId: row.id,
+      kind: row.kind,
+      task: titles.get(row.id)!,
+      attempt: row.attempt,
+      startedAt: new Date(row.created_at).toISOString(),
+      status:
+        row.stage === "solved"
+          ? ("completed" as const)
+          : ("in_progress" as const),
+      updatedAt: new Date(row.updated_at).toISOString(),
+      help: helpList(
+        state.legacy ? state.legacy.help : state.help.map((h) => h.kind),
+      ),
+      firstAttempt,
+      observation: statement,
+      notes:
+        hide && row.kind === "original"
+          ? [
+              ...notes,
+              "One detail is held back until the first attempt on your current new problem is in.",
+            ]
+          : notes,
+      withheld: hide,
+      disputed: !!state.dispute,
+      attempts: state.attempts.length,
+    };
+  });
+  const patterns: { statement: string; sessionIds: string[] }[] = [];
+  const comparable = sessions.filter(
+    (s) => !states.get(s.id)!.legacy && states.get(s.id)!.attempts.length > 0,
+  );
+  const stepFirst = comparable.filter((s) =>
+    states
+      .get(s.id)!
+      .attempts[0]!.helpBefore.some(
+        (h) => h === "step" || h === "full_solution",
+      ),
+  );
+  const unaided = comparable.filter(
+    (s) =>
+      states.get(s.id)!.attempts[0]!.helpBefore.length === 0 &&
+      states.get(s.id)!.attempts[0]!.output === "passed",
+  );
+  if (stepFirst.length >= 3)
+    patterns.push({
+      statement: `On ${stepFirst.length} of ${comparable.length} problems with a checked attempt, a worked step was shown before the first check.`,
+      sessionIds: stepFirst.map((s) => s.id),
     });
+  if (unaided.length >= 3)
+    patterns.push({
+      statement: `On ${unaided.length} of ${comparable.length} problems with a checked attempt, the first check matched every checked input before any help.`,
+      sessionIds: unaided.map((s) => s.id),
+    });
+  return {
+    entries,
+    patterns,
+    note: 'These are observations from particular attempts, not grades or labels. "Before any help" refers only to help shown by this app; help from elsewhere is unknown. One attempt on one problem says little by itself.',
+  };
+}
+
+// A student can contest what was recorded. The saved draft is run again and the result is kept beside the record.
+export async function disputeRecord(owner: string, id: string, text: string) {
+  const row = await ownSession(pool, owner, id);
+  const state = upgrade(row);
+  const planRow = await getPlan(owner, state.planKey);
+  let recheck = "It could not be rechecked automatically.";
+  if (
+    planRow?.status === "ready" &&
+    planRow.plan &&
+    planRow.checks &&
+    row.draft.trim()
+  ) {
+    const e = await gatherEvidence(
+      planRow.id,
+      planRow.plan,
+      planRow.checks,
+      row.draft,
+    );
+    if (e.ran) {
+      const limit = timeBound(planRow.plan);
+      const agrees = e.passed === e.total && e.growthVerdict !== "over";
+      recheck =
+        `Rechecked on ${now().slice(0, 10)}: your saved work matched ${e.passed} of ${e.total} checked inputs${limit ? (e.growthVerdict === "over" ? " and exceeded the stated time limit when measured" : e.growthVerdict === "within" ? " and stayed within the stated time limit when measured" : "") : ""}.` +
+        (agrees && row.stage !== "solved"
+          ? ' That does not support the earlier "not yet"; the earlier judgement is withdrawn.'
+          : "");
+      if (agrees && row.stage !== "solved")
+        for (const a of state.attempts)
+          if (a.revision === row.revision && a.verdict === "not_yet")
+            a.verdict = "none";
+    }
   }
-  return { entries, note: "These are single observations from particular tasks, not grades or labels. \"Without help\" refers only to help shown by this app on that attempt; help from elsewhere is unknown." };
+  await transaction(async (client) => {
+    const current = await ownSession(client, owner, id, true);
+    await saveState(client, current, {
+      state: {
+        ...upgrade(current),
+        attempts: state.attempts,
+        dispute: { note: text.trim().slice(0, 500), at: now(), recheck },
+      },
+    });
+  });
+  return learningRecord(owner);
 }

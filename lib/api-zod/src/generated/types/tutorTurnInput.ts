@@ -4,7 +4,8 @@
  * Api
  * OpenAPI spec version: 0.1.0
  */
-import type { TutorTurnInputHelp } from './tutorTurnInputHelp';
+import type { TutorSelection } from './tutorSelection';
+import type { TutorTurnInputAction } from './tutorTurnInputAction';
 
 export interface TutorTurnInput {
   /**
@@ -16,7 +17,15 @@ export interface TutorTurnInput {
   revision: number;
   /** @maxLength 12000 */
   draft: string;
+  action: TutorTurnInputAction;
   /** @maxLength 2000 */
   message?: string;
-  help?: TutorTurnInputHelp;
+  selection?: TutorSelection;
+  /** @maxLength 300 */
+  input?: string;
+  /**
+     * @minimum 1
+     * @maximum 30
+     */
+  stepIndex?: number;
 }

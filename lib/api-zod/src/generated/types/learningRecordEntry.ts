@@ -4,6 +4,7 @@
  * Api
  * OpenAPI spec version: 0.1.0
  */
+import type { LearningRecordEntryFirstAttempt } from './learningRecordEntryFirstAttempt';
 import type { LearningRecordEntryKind } from './learningRecordEntryKind';
 import type { LearningRecordEntryStatus } from './learningRecordEntryStatus';
 
@@ -13,10 +14,14 @@ export interface LearningRecordEntry {
   task: string;
   attempt: number;
   startedAt: string;
+  updatedAt: string;
   status: LearningRecordEntryStatus;
   help: string[];
+  firstAttempt: LearningRecordEntryFirstAttempt;
   /** @nullable */
   observation: string | null;
   notes: string[];
   withheld: boolean;
+  disputed: boolean;
+  attempts: number;
 }

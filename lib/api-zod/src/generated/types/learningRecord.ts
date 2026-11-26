@@ -5,8 +5,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { LearningRecordEntry } from './learningRecordEntry';
+import type { LearningRecordPatternsItem } from './learningRecordPatternsItem';
 
 export interface LearningRecord {
   note: string;
   entries: LearningRecordEntry[];
+  patterns: LearningRecordPatternsItem[];
 }

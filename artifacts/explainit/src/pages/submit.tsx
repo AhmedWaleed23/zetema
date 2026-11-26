@@ -50,8 +50,7 @@ export default function SubmitPage() {
   const [preview, setPreview] = useState<string | null>(null);
   const [uploadId, setUploadId] = useState<string | null>(null);
   const [ambiguities, setAmbiguities] = useState<string[]>([]);
-  const [confirmed, setConfirmed] = useState(false);
-  const [fileErr, setFileErr] = useState<string | null>(null);
+    const [fileErr, setFileErr] = useState<string | null>(null);
   const [pdf, setPdf] = useState<File | null>(null);
   const [pdfNote, setPdfNote] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -72,11 +71,15 @@ export default function SubmitPage() {
   });
   const transcribe = useMutation({
     mutationFn: (id: string) => transcribeImage(id),
-    onSuccess: (t) => { setText(t.problem_text); setAmbiguities(t.ambiguities); setConfirmed(false); setSubmission(null); },
+    onSuccess: (t) => { setText(t.problem_text); setAmbiguities(t.ambiguities); setSubmission(null); },
   });
+  // Opening the workspace confirms the wording shown in the box; the other route keeps the confirmed text for a worked solution.
   const confirm = useMutation({
-    mutationFn: () => confirmProblem({ text: text.trim(), confirmed: true, ...(uploadId ? { uploadId } : {}) }),
-    onSuccess: (s) => { setSubmission(s); setText(s.text); },
+    mutationFn: (_next: "workspace" | "solution") => confirmProblem({ text: text.trim(), confirmed: true, ...(uploadId ? { uploadId } : {}) }),
+    onSuccess: (s, next) => {
+      if (next === "workspace") { sessionStorage.removeItem(store); setLocation(`/practice/submission/${s.id}`); }
+      else { setSubmission(s); setText(s.text); }
+    },
   });
   const generate = useMutation({
     mutationFn: (sid: string) => generateSolution(sid),
@@ -115,13 +118,12 @@ export default function SubmitPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       <header className="rise">
-        <p className="text-sm font-semibold uppercase tracking-wider text-primary">Submit a problem</p>
-        <h1 className="font-display mt-1 text-4xl font-extrabold">Bring the problem you are stuck on</h1>
-        <p className="mt-2 flex items-center gap-1.5 text-muted-foreground"><Lock className="h-4 w-4" aria-hidden />Private until you choose Share problem on its page.</p>
+        <h1 className="font-display text-3xl font-extrabold">Bring a problem from class</h1>
+        <p className="mt-2 flex items-center gap-1.5 text-muted-foreground"><Lock className="h-4 w-4" aria-hidden />Private to you.</p>
         <ol className="mt-5 flex flex-wrap gap-x-6 gap-y-2" aria-label="Progress">
           <StepDot n={1} label="Photo, PDF or text" state={step > 1 ? "done" : "active"} />
-          <StepDot n={2} label="Confirm wording" state={step > 2 ? "done" : step === 2 ? "active" : "todo"} />
-          <StepDot n={3} label="Practise or get the solution" state={step === 3 ? "active" : "todo"} />
+          <StepDot n={2} label="Check the wording" state={step > 2 ? "done" : step === 2 ? "active" : "todo"} />
+          <StepDot n={3} label="Open your workspace" state={step === 3 ? "active" : "todo"} />
         </ol>
       </header>
 
@@ -131,7 +133,7 @@ export default function SubmitPage() {
         {!file ? (
           pdf ? (
             <PdfIntake file={pdf} disabled={busy} onRemove={() => { setPdf(null); if (inputRef.current) inputRef.current.value = ""; }}
-              onText={(pageText, page) => { setText(pageText); setConfirmed(false); setSubmission(null); setAmbiguities([]); setPdf(null); setPdfNote(`Copied from page ${page} of ${pdf.name}. Edit it down to the one question you want and check it before confirming.`); }}
+              onText={(pageText, page) => { setText(pageText); setSubmission(null); setAmbiguities([]); setPdf(null); setPdfNote(`Copied from page ${page} of ${pdf.name}. Edit it down to the one question you want and check it before confirming.`); }}
               onImage={(image) => { setPdf(null); pick(image); }} />
           ) :
           <label onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files[0]); }}
@@ -176,22 +178,22 @@ export default function SubmitPage() {
         )}
         <label htmlFor="problem-text" className="sr-only">Problem text</label>
         <textarea id="problem-text" data-testid="input-problem-text" value={text} maxLength={12000} rows={9} disabled={generate.isPending}
-          onChange={(e) => { setText(e.target.value); setConfirmed(false); }} spellCheck={false}
+          onChange={(e) => { setText(e.target.value); }} spellCheck={false}
           placeholder="Type or paste the full problem, including any given values and what is asked."
           className="mt-3 w-full resize-y rounded-2xl border bg-background p-4 font-mono text-[0.95rem] outline-none focus:border-primary" />
         <div className="mt-1 flex justify-between text-xs text-muted-foreground"><span>{len < 10 ? "At least 10 characters" : ""}</span><span>{text.length.toLocaleString()} / 12,000</span></div>
 
         {(!submission || stale) && (
           <>
-            {stale && <p className="mt-3 rounded-xl border border-warn bg-warn-soft p-3 text-sm text-warn">You edited the text after confirming. Confirm again to use the new wording.</p>}
-            <label className="mt-4 flex items-start gap-3 rounded-2xl bg-accent/60 p-3 text-sm">
-              <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]" data-testid="checkbox-confirm" />
-              <span>I have read this text and it matches my problem exactly.</span>
-            </label>
-            <button type="button" disabled={!confirmed || len < 10 || busy} onClick={() => confirm.mutate()} data-testid="button-confirm"
-              className="mt-3 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-              {confirm.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}Confirm problem
-            </button>
+            {stale && <p className="mt-3 rounded-xl border border-warn bg-warn-soft p-3 text-sm text-warn">You edited the text after confirming. The new wording is used from here.</p>}
+            <p className="mt-3 text-sm text-muted-foreground">Check that this is the one question you want, with its constraints and examples. You can still correct it inside the workspace.</p>
+            <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3">
+              <button type="button" disabled={len < 10 || busy} onClick={() => confirm.mutate("workspace")} data-testid="button-open-workspace"
+                className="inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+                {confirm.isPending && confirm.variables === "workspace" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <PencilLine className="h-4 w-4" aria-hidden />}Open workspace
+              </button>
+              <button type="button" disabled={len < 10 || busy} onClick={() => confirm.mutate("solution")} data-testid="button-confirm" className="text-sm font-semibold text-primary underline disabled:opacity-50">Get a worked solution instead</button>
+            </div>
             {confirm.isError && <p role="alert" className="mt-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{errMessage(confirm.error, "Could not save the problem. Your text is still here.")}</p>}
           </>
         )}
@@ -207,10 +209,10 @@ export default function SubmitPage() {
             </div>
           )}
           <div className="mt-3 rounded-2xl border-2 border-primary/25 bg-accent/40 p-4" data-testid="panel-practice-entry">
-            <p className="font-semibold">Want to work on it yourself first?</p>
+            <p className="font-semibold">Prefer to work on it yourself first?</p>
             <p className="mt-1 text-sm text-muted-foreground">The tutor opens this exact wording with no answer shown. You choose how much help to see.</p>
             <Link href={`/practice/submission/${submission.id}`} onClick={() => sessionStorage.removeItem(store)} data-testid="link-help-me"
-              className="mt-3 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90"><PencilLine className="h-4 w-4" aria-hidden />Help me with this</Link>
+              className="mt-3 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90"><PencilLine className="h-4 w-4" aria-hidden />Open workspace</Link>
           </div>
           <p className="mt-4 text-sm font-semibold">Or get the worked solution now</p>
           <p className="mt-1 text-sm text-muted-foreground">Generating calls the AI once. The result is labeled <span className="font-semibold text-warn">AI-generated draft</span>, separate from manually checked examples, and stays private until you share it.</p>

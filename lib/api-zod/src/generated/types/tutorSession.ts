@@ -4,12 +4,13 @@
  * Api
  * OpenAPI spec version: 0.1.0
  */
+import type { TutorPlanStatus } from './tutorPlanStatus';
 import type { TutorSessionFollowUp } from './tutorSessionFollowUp';
 import type { TutorSessionKind } from './tutorSessionKind';
-import type { TutorSessionMode } from './tutorSessionMode';
+import type { TutorSessionPreferences } from './tutorSessionPreferences';
 import type { TutorSessionPriorExposure } from './tutorSessionPriorExposure';
 import type { TutorSessionProblem } from './tutorSessionProblem';
-import type { TutorSessionReference } from './tutorSessionReference';
+import type { TutorSessionRuntime } from './tutorSessionRuntime';
 import type { TutorSessionStage } from './tutorSessionStage';
 import type { TutorSessionSteps } from './tutorSessionSteps';
 import type { TutorTurn } from './tutorTurn';
@@ -17,7 +18,6 @@ import type { TutorTurn } from './tutorTurn';
 export interface TutorSession {
   id: string;
   kind: TutorSessionKind;
-  mode: TutorSessionMode;
   stage: TutorSessionStage;
   attempt: number;
   /** @nullable */
@@ -25,14 +25,15 @@ export interface TutorSession {
   problem: TutorSessionProblem;
   draft: string;
   revision: number;
-  reference: TutorSessionReference;
+  plan: TutorPlanStatus;
   steps: TutorSessionSteps;
   turns: TutorTurn[];
-  priorExposure: TutorSessionPriorExposure;
+  preferences: TutorSessionPreferences;
   followUp: TutorSessionFollowUp;
+  firstAttemptRecorded: boolean;
+  priorExposure: TutorSessionPriorExposure;
+  legacy: boolean;
   /** @nullable */
   solutionProblemId: string | null;
-  firstAttemptRecorded: boolean;
-  practiceAfterFeedback: boolean;
-  aiAvailable: boolean;
+  runtime: TutorSessionRuntime;
 }
