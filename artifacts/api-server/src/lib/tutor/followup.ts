@@ -5,6 +5,7 @@ import {
   type Plan,
   type PlanCheck,
   caseCalls,
+  verifiedInputCount,
   checkPlan,
   planSchema,
   PLAN_CODE_FORMAT,
@@ -132,7 +133,7 @@ export async function variantDefects(
   if (!check.executable || !check.referenceOk)
     defects.push("reference_fails_its_own_cases");
   if (check.conflicts.length) defects.push("contradictory_expected_answer");
-  if (verified.length < 3) defects.push("too_few_checked_cases");
+  if (verifiedInputCount(check) < 3) defects.push("too_few_checked_cases");
   if (verified.length) {
     const calls = caseCalls(plan, verified);
     const shortcut = await runPython({
