@@ -380,9 +380,13 @@ export type PlanRow = {
 const STALE_MS = Number(process.env.EXPLAINIT_PLAN_STALE_MS ?? 150_000);
 const jobs = new Map<string, Promise<void>>();
 
+export function verifiedInputCount(check: PlanCheck) {
+  return new Set(check.cases.filter((c) => c.status === "verified").map((c) => c.args.trim())).size;
+}
+
 export function hasUnusableChecks(row: PlanRow) {
   return row.status === "ready" && row.plan?.language === "python" && !!row.checks &&
-    (!row.checks.referenceOk || !row.checks.cases.some((c) => c.status === "verified"));
+    (!row.checks.referenceOk || verifiedInputCount(row.checks) < 3);
 }
 
 export function planStalled(row: PlanRow) {

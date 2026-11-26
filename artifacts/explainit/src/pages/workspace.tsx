@@ -1119,7 +1119,7 @@ export default function WorkspacePage() {
                   className="mt-2 text-sm text-warn"
                   data-testid="text-follow-up-unavailable"
                 >
-                  {session.followUp.note} You can try again.
+                  {session.followUp.note} Your completed work is saved. Try again, or <Link href="/submit" className="font-semibold underline">bring another problem</Link>.
                 </p>
               )}
               {session.firstAttemptRecorded && followUp && (

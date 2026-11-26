@@ -294,7 +294,7 @@ async function intake() {
 async function recoverLimitedPlan() {
   const owner = await learner();
   const ex = exercise("boundary");
-  handlers.plan = () => ({ ...ex.plan, reference: "def first_last(:", oracle: "" });
+  handlers.plan = () => ({ ...ex.plan, cases: Array(3).fill(ex.plan.cases[0]) });
   let s: Session;
   try {
     s = await open(owner, "boundary");
@@ -303,6 +303,7 @@ async function recoverLimitedPlan() {
   }
   assert.equal(s.plan.status, "limited");
   assert.equal(s.plan.canCheck, false);
+  assert.equal(s.plan.checkedCases, 1);
   assert.equal(s.plan.retryable, true);
   s = await saveDraft(owner, s.id, "# my work", s.revision);
   await freeBudget(owner);

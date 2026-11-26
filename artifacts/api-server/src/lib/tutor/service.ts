@@ -23,6 +23,7 @@ import {
   planKey,
   planStalled,
   hasUnusableChecks,
+  verifiedInputCount,
   waitForPlan,
   timeBound,
 } from "./plan";
@@ -337,7 +338,7 @@ function dependable(plan: Plan | null, check: PlanCheck | null, state: State) {
     return false;
   return (
     plan.language !== "python" ||
-    (check.executable && check.cases.some((c) => c.status === "verified"))
+    (check.executable && verifiedInputCount(check) >= 3)
   );
 }
 function planView(planRow: PlanRow | null, state: State) {
@@ -396,7 +397,7 @@ function planView(planRow: PlanRow | null, state: State) {
     language: plan.language,
     title: plan.title,
     canCheck: dependable(plan, check, state),
-    checkedCases: verified.length,
+    checkedCases: verifiedInputCount(check),
     stepsAvailable:
       check.referenceOk && state.reveals.steps < plan.steps.length,
     nextContainsAnswer:
@@ -434,7 +435,7 @@ function planView(planRow: PlanRow | null, state: State) {
       ...ready,
       status: "limited" as const,
       retryable,
-      note: "No independently checked test inputs are available for this problem, so attempts are discussed but not marked right or wrong.",
+      note: `Only ${ready.checkedCases} distinct test inputs were verified. Grading needs at least three. You can still ask questions and run your code.`,
     };
   return {
     ...ready,
