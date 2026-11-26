@@ -24,8 +24,8 @@ export default function Explore() {
   }, [data, q, subject, tag]);
 
   return (
-    <div className="space-y-8">
-      <header className="rise grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
+    <div className="practice-library space-y-8">
+      <header className="library-banner rise grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
         <div>
           <p className="text-sm font-semibold uppercase tracking-wider text-primary">Explore</p>
           <h1 className="font-display mt-1 text-4xl font-extrabold md:text-5xl">Pick a problem. Work on it your way.</h1>
@@ -75,7 +75,7 @@ export default function Explore() {
         <ul className="grid gap-4 md:grid-cols-2">
           {list.map((p, i) => (
             <li key={p.id} className="rise" style={{ animationDelay: `${i * 50}ms` }}>
-              <article data-testid={`card-problem-${p.id}`} className="flex h-full flex-col rounded-3xl border bg-card p-5">
+              <article data-subject={p.subject} data-testid={`card-problem-${p.id}`} className="flex h-full flex-col rounded-3xl border bg-card p-5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold capitalize">{p.subject}</span>
                   <CheckedBadge checked={p.checked} />
