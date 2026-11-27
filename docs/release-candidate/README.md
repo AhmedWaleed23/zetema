@@ -24,9 +24,11 @@ You already have collaborator access to this private repository. Use your own Gi
 
 ## Live testing
 
-The offline checks can start immediately. For live tests the owner can provide a dedicated, revocable OpenRouter development key. Inject it as `OPENROUTER_API_KEY` into the **server-side test environment** through your secret manager. Keep the key out of Git, the Claude conversation, client-side configuration, screenshots and test artifacts. Confirm readiness with a successful test request, without printing the credential.
+Start Claude **once**. The brief asks it to build one candidate, test the free OpenRouter model first, then replay the same cases with paid Gemini through OpenRouter. Claude handles the server restart, fresh test sessions and side-by-side report.
 
-Use free inference by default. Paid testing requires a separate written budget and allowed model or route from the owner. Record successful turns, unavailable turns and costs separately. Do not use production learner data. Revoke the development key after the rehearsal.
+1. Load a dedicated OpenRouter development key as `OPENROUTER_API_KEY` in the server's secret manager or a private environment file outside the checkout. One key works for both models. If the owner supplies two OpenRouter keys, use two private files and tell Claude which path goes with each pass. Keep credential values out of chat, Git, screenshots and logs.
+2. Give Claude the allowed Gemini model (`google/gemini-3.1-flash-lite`) and the owner's written spending and request ceilings. Until authorized, Claude can finish the free and offline work and report the paid pass as pending.
+3. Claude turns off ExplainIt's per-minute and daily request caps during both local model comparisons and restores them for the rate-limit tests and deployment rehearsal. OpenRouter's own limits and the owner's budget still apply. Use test accounts and revoke the development key after the rehearsal.
 
 ## Evidence
 
