@@ -1340,7 +1340,24 @@ async function modelAction(
       returned: c.returned,
       error: c.error,
     }));
+  // A past observation can refine a requested hint only after the current
+  // draft independently shows the same difficulty. Never cue transfer work.
+  let recurringDecision: string | undefined;
+  const target = state.target;
+  if (row.kind === "original" && action === "hint" && !state.dispute &&
+      target?.basis === "difficulty" && target.quote && request.draft.includes(target.quote) &&
+      evidence?.failing.length && plan?.decisions.some((d) => d.id === target.decision)) {
+    const prior = await pool.query(
+      `SELECT 1 FROM tutor_sessions WHERE owner_id=$1 AND kind='original'
+        AND state->>'planKey' <> $2 AND state->>'dispute' IS NULL
+        AND state->'target'->>'basis'='difficulty'
+        AND lower(state->'target'->>'name')=lower($3) LIMIT 1`,
+      [owner, state.planKey, target.name],
+    );
+    if (prior.rows.length) recurringDecision = target.name;
+  }
   const payload = {
+    ...(recurringDecision ? { previously_observed_decision: recurringDecision } : {}),
     assignment: row.problem_text,
     plan: plan
       ? {
@@ -2013,8 +2030,28 @@ export async function learningRecord(owner: string) {
     };
   });
   const patterns: { statement: string; sessionIds: string[] }[] = [];
+  // A transfer task shares its parent's decision name. Only show it after
+  // the first attempt, and never carry a disputed interpretation forward.
+  const skills = new Map<string, { name: string; byProblem: Map<string, string> }>();
+  for (const row of sessions) {
+    const state = states.get(row.id)!;
+    const first = state.attempts[0];
+    if (!first || state.legacy || state.dispute || cueing.has(row.id) || state.prior.earlierAttempts) continue;
+    if (row.parent_id && states.get(row.parent_id)?.dispute) continue;
+    const name = row.kind === "followup"
+      ? (first.idea === "shown" || first.idea === "not_shown" ? state.basis?.targetName : null)
+      : state.target?.name;
+    if (!name?.trim()) continue;
+    const key = name.trim().toLowerCase();
+    const group = skills.get(key) ?? { name: name.trim(), byProblem: new Map<string, string>() };
+    group.byProblem.set(state.planKey, row.id);
+    skills.set(key, group);
+  }
+  for (const { name, byProblem } of skills.values()) {
+    if (byProblem.size >= 2) patterns.push({ statement: name, sessionIds: [...byProblem.values()].reverse() });
+  }
   const comparable = sessions.filter(
-    (s) => !states.get(s.id)!.legacy && states.get(s.id)!.attempts.length > 0,
+    (s) => !states.get(s.id)!.legacy && !states.get(s.id)!.dispute && !cueing.has(s.id) && states.get(s.id)!.attempts.length > 0,
   );
   const stepFirst = comparable.filter((s) =>
     states
