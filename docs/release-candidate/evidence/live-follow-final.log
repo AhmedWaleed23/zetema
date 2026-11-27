@@ -1,0 +1,4 @@
+Live UI: nvidia/nemotron-3.5-super-vl:free
+Generated follow-up: followup 
+INDEPENDENT PROBLEM: Write longest_dry_spell(days) for a list of integers representing daily rainfall in millimetres. Return the length of the longest contiguous stretch of days with strictly decreasing rainfall. Empty input returns 0. Equal neighboring rainfall amounts break a stretch. Use O(n) time and O(1) extra space. For [10, 7, 7, 4, 2, 5] return 3.
+PASS desktop submission, scoped question, verified mismatch, correct alternative, mobile follow-up, unaided first answer and persisted record.

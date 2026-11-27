@@ -1,0 +1,8 @@
+{"name":"sorted2Sum","plan":"ready","n":9,"note":""}
+{"name":"sorted2Sum","tag":"blank","status":"delivered","basis":"model","kind":"hint","text":"For the input ([1, 2, 3, 4, 5], 8), what result would you expect by hand? Write down the first choice you made to get it.","steps":[],"cases":[]}
+{"name":"change","plan":"ready","n":8,"note":""}
+{"name":"change","tag":"blank","status":"delivered","basis":"prepared","kind":"hint","text":"For the input ([1, 2, 5], 5), what result would you expect by hand? Write down the first choice you made to get it.","steps":[],"notice":"Here is a practice prompt you can try.","cases":[]}
+{"name":"sorted2Sum","tag":"repeat","status":"delivered","basis":"prepared","kind":"hint","text":"Compare the inputs ([1, 2, 3, 4, 5], 8) and ([1, 2, 3, 4, 5], 6). Which difference matters to the result the problem asks for?","steps":[],"notice":"Here is a practice prompt you can try.","cases":[]}
+{"name":"change","tag":"repeat","status":"delivered","basis":"model","kind":"hint","text":"Compare the inputs ([1, 2, 5], 5) and ([2], 3). Which difference matters to the result the problem asks for?","steps":[],"cases":[]}
+{"name":"sorted2Sum","tag":"partial","status":"delivered","basis":"model","kind":"hint","text":"You have “need = t - x”. Trace that part using ([1, 2, 3, 4, 5], 8). What does it tell you, and what do you still need to decide?","steps":[],"cases":[]}
+{"name":"change","tag":"partial","status":"delivered","basis":"model","kind":"hint","text":"You have “counts[0] = 1”. Trace that part using ([1, 2, 5], 5). What does it tell you, and what do you still need to decide?","steps":[],"cases":[]}

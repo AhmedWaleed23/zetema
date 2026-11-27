@@ -4,6 +4,8 @@ Every step of an AI solution can make sense while you read it. Then you close th
 
 [Try the prototype](https://explain-it-learning-hub.replit.app) · [Watch the demo](./ExplainIt-Learning-Hub-Nov-5-00-50-32.mp4)
 
+[Collaborator handoff for the release candidate](docs/release-candidate/README.md)
+
 ## Why I started with explanations
 
 I built the first prototype on Replit around one question. If a student has seen a solution, can they explain *why* it works in their own words? In the app, you can try this with a math or introductory Python problem. Read the worked steps, write your explanation, get feedback, and revise it. That first design has a connection to research on self-explanation, which looked at what students worked out for themselves while studying examples. [Chi et al., *Self-Explanations*](https://doi.org/10.1207/s15516709cog1302_1)

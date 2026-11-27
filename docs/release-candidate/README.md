@@ -1,0 +1,41 @@
+# Start the ExplainIt release candidate
+
+You already have collaborator access to this private repository. Use your own GitHub login. The tested source, the Claude brief, and the development evidence are here.
+
+## Start the build
+
+1. Use a clean clone or a clean existing checkout. From the repository root, run the following. The ancestry check should exit successfully. If rerunning the handoff, resume the existing candidate branch and its PR.
+
+   ```sh
+   git fetch origin
+   git merge-base --is-ancestor e577078b0bc28fe40d96f4681c514bd6c9aea941 origin/main
+   git switch -c release/claude-candidate origin/main
+   ```
+
+2. Give Claude access to this checkout. The owner supplies the **Chapters** and **Assignments 1–10** ZIPs separately. Put them in a private directory outside the checkout and tell Claude their local paths. Assignment 11 stays with the owner until the candidate and scoring rules are frozen.
+
+3. Start Claude with this instruction:
+
+   > Read `docs/release-candidate/CLAUDE-RELEASE-CANDIDATE-MEGA-PROMPT.md` in full and execute it on the current candidate branch. Start with the evidence index below. Record the exact starting revision. Work through the available checks and return one draft PR for owner review. Use the course archives at the private paths I provide. Follow the budget and holdout rules in the brief.
+
+4. Push the candidate branch using your collaborator access and open a **draft PR against main**. Include the tested revision, results, limitations, and owner decisions. The owner handles final approval, deployment and the Ghaia submission.
+
+**[Open the complete Claude prompt](CLAUDE-RELEASE-CANDIDATE-MEGA-PROMPT.md)**
+
+## Live testing
+
+The offline checks can start immediately. For live tests the owner can provide a dedicated, revocable OpenRouter development key. Inject it as `OPENROUTER_API_KEY` into the **server-side test environment** through your secret manager. Keep the key out of Git, the Claude conversation, client-side configuration, screenshots and test artifacts. Confirm readiness with a successful test request, without printing the credential.
+
+Use free inference by default. Paid testing requires a separate written budget and allowed model or route from the owner. Record successful turns, unavailable turns and costs separately. Do not use production learner data. Revoke the development key after the rehearsal.
+
+## Evidence
+
+| Question | Read |
+|---|---|
+| What did earlier versions deliver, and what stayed open? | [Verification report](../adaptive-tutor/REDESIGN-VERIFICATION.md), [acceptance cases](../adaptive-tutor/ACCEPTANCE-CASES.md), [handoff decisions](evidence/NEXT-CLAUDE-HANDOFF-NOTES.md) |
+| Why these teaching moves? | [Research notes](../adaptive-tutor/RESEARCH-NOTES.md), [original tutoring design](evidence/ExplainIt-research-and-tutoring-design.md) |
+| How did the tutor behave before the fixes? | [Benchmark and transcripts](evidence/ExplainIt%20tutoring%20baseline.md), [development cases](evidence/pedagogy-cases.json) |
+| What did the hint fixes demonstrate? | [Six live turns](evidence/hints-final-results.jsonl), [service checks](evidence/hints-release.log), [plan checks](evidence/hints-plan-release.log) |
+| Which earlier successes and failures should the candidate reproduce? | [Independent browser journey](evidence/live-follow-final.log), [rejected follow-up](evidence/live-rle-final.log), [sparse plan](evidence/batch-final.log) |
+
+The older build and redesign briefs document the project's history. The linked release-candidate prompt governs this run. Reviewers should be able to distinguish a scripted reply, a real Python execution, a live model turn, and a real learner's independent work.
