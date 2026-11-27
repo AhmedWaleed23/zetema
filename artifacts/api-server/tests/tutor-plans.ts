@@ -9,6 +9,7 @@ import {
   type TutorOutput,
 } from "../src/lib/tutor/turn";
 import { variantDefects } from "../src/lib/tutor/followup";
+import { planHints } from "../src/lib/tutor/hints";
 import { REVIEWED_PLANS } from "../src/lib/tutor/reviewed";
 import { EXERCISES, FOLLOW_UPS, exercise } from "./fixtures/exercises";
 
@@ -254,6 +255,14 @@ async function main() {
     hasPendingPrediction: false,
     ...over,
   });
+  const coinContext = ctx(mid, "", {
+    evidence: null, action: "hint",
+    check: { ...bCheck, cases: [
+      { ...bCheck.cases[0]!, id: "zero", status: "verified", args: "([1,2],0)", source: "statement", purpose: "zero target base case" },
+      { ...bCheck.cases[0]!, id: "several", status: "verified", args: "([1,2],4)", source: "derived", purpose: "several ways to make the target" },
+    ] },
+  });
+  assert.match(planHints(coinContext, [])[0]!.text, /\[1,2\],4/, "first hints prefer a decision over a stated base case");
   const reasons = (raw: unknown, c: TurnContext) => {
     const v = validateTutor(raw, c);
     return v.ok ? [] : v.reasons;
@@ -393,7 +402,7 @@ async function main() {
       out({ move: "show_step", text: "" }),
       ctx(mid, boundary.drafts.midpoint!, { action: "hint" }),
     ),
-    ["unrequested_reveal"],
+    ["schema"],
     "a hint request never turns into a worked step",
   );
   assert.deepEqual(

@@ -36,8 +36,8 @@ import {
 const run = `tutor-check-${randomUUID()}`;
 const learners: string[] = [];
 type Handler = (data: any) => unknown;
-const handlers: { plan?: Handler; tutor?: Handler; follow?: Handler } = {};
-const calls = { plan: 0, tutor: 0, follow: 0 };
+const handlers: { plan?: Handler; tutor?: Handler; follow?: Handler; hintReview?: Handler } = {};
+const calls = { plan: 0, tutor: 0, follow: 0, hintReview: 0 };
 const tutorPayloads: any[] = [];
 const nativeFetch = globalThis.fetch;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -73,7 +73,7 @@ function installProvider() {
         ? "tutor"
         : system.startsWith("You propose one follow-up")
           ? "follow"
-          : null;
+          : system.startsWith("You review a proposed tutoring hint") ? "hintReview" : null;
     if (!kind) throw new Error(`unexpected prompt: ${system.slice(0, 40)}`);
     calls[kind]++;
     if (kind === "tutor") tutorPayloads.push(data);
@@ -82,7 +82,9 @@ function installProvider() {
         ? scriptedPlan(String(data.confirmed_problem))
         : kind === "tutor"
           ? scriptedTutor(data)
-          : scriptedFollowUp(data);
+          : kind === "hintReview"
+            ? { verdict: "useful", tactic: "prediction", learner_still_decides: "which change to make" }
+            : scriptedFollowUp(data);
     const output = await (handlers[kind] ? handlers[kind]!(data) : fallback);
     if (output instanceof Response) return output;
     if (typeof output === "string")
@@ -318,6 +320,107 @@ async function recoverLimitedPlan() {
   assert.equal(calls.plan, callsBefore + 1, "a checked plan is retained");
 }
 
+async function typedReveals() {
+  const owner = await learner();
+  let typed = await open(owner, "boundary");
+  let button = await startSession(owner, { restartOf: typed.id });
+  const before = calls.tutor;
+  typed = await act(owner, typed, "ask", {
+    message: "Can you show me just one worked step?",
+    draft: "lo = 0",
+  });
+  button = await act(owner, button, "step", { draft: "lo = 0" });
+  assert.deepEqual(last(typed).reply, last(button).reply);
+  assert.equal(typed.steps.shown.length, 1);
+  assert.equal(typed.steps.full, false);
+
+  typed = await act(owner, typed, "ask", {
+    message: "show only one more step",
+  });
+  button = await act(owner, button, "step");
+  assert.deepEqual(last(typed).reply, last(button).reply);
+  assert.deepEqual(last(typed).reply?.steps.map((step) => step.index), [2]);
+  assert.equal(typed.steps.full, false);
+
+  handlers.tutor = () => ({
+    ...scriptedTutor({ student: { request: "ask" }, plan: {} }),
+    move: "answer",
+    text: "I can't show the full solution, but I can give a hint.",
+  });
+  const fullRequest = {
+    turnId: randomUUID(),
+    message: "Please show me the full worked solution now, including code.",
+  };
+  try {
+    typed = await act(owner, typed, "ask", fullRequest);
+  } finally {
+    handlers.tutor = undefined;
+  }
+  button = await act(owner, button, "all_steps");
+  assert.deepEqual(last(typed).reply, last(button).reply);
+  assert.equal(last(typed).action, "ask");
+  assert.equal(last(typed).message, fullRequest.message);
+  assert.deepEqual(last(typed).reply?.steps.map((step) => step.index), [3]);
+  assert.deepEqual(typed.steps, button.steps);
+  assert.equal(typed.draft, "lo = 0");
+  assert.equal(typed.steps.full, true);
+  assert.equal(calls.tutor, before, "explicit reveals need no tutor provider call");
+
+  const replay = await act(owner, typed, "ask", fullRequest);
+  assert.deepEqual(replay.turns, typed.turns);
+  const { rows } = await pool.query(
+    "SELECT state FROM tutor_sessions WHERE id=$1",
+    [typed.id],
+  );
+  assert.deepEqual(rows[0].state.help.map((entry: { kind: string }) => entry.kind), [
+    "step", "step", "full_solution",
+  ]);
+
+  let guarded = await startSession(owner, { restartOf: typed.id });
+  for (const move of ["show_all_steps", "show_step"]) {
+    handlers.tutor = () => ({
+      ...scriptedTutor({ student: { request: "ask" }, plan: {} }),
+      move,
+    });
+    try {
+      for (const message of [
+        "Don’t show me the solution, just a hint.",
+        "Don't show one more step.",
+        '"Show me the full solution" is what my friend wrote.',
+        "Show me the full solution? Actually, just a hint.",
+      ]) {
+        guarded = await act(owner, guarded, "ask", { message });
+        assert.equal(last(guarded).reply?.steps.length ?? 0, 0, message);
+        assert.equal(guarded.steps.shown.length, 0, message);
+      }
+    } finally {
+      handlers.tutor = undefined;
+    }
+  }
+
+  const limitedOwner = await learner();
+  const ex = exercise("boundary");
+  handlers.plan = () => ({
+    ...ex.plan,
+    reference: "def first_last(values, target):\n    return (-999, -999)",
+  });
+  let limited: Session;
+  try {
+    limited = await open(limitedOwner, "boundary");
+  } finally {
+    handlers.plan = undefined;
+  }
+  assert.equal(limited.plan.status, "limited");
+  assert.equal(limited.plan.stepsAvailable, false);
+  const beforeUnavailable = calls.tutor;
+  const unavailable = await act(limitedOwner, limited, "ask", fullRequest);
+  const unavailableButton = await act(limitedOwner, unavailable, "all_steps");
+  assert.deepEqual(last(unavailable).reply, last(unavailableButton).reply);
+  assert.equal(last(unavailable).reply?.kind, "notice");
+  assert.equal(unavailableButton.steps.full, false);
+  assert.equal(calls.tutor, beforeUnavailable);
+}
+
 async function actions() {
   const a = await learner(),
     boundary = exercise("boundary");
@@ -510,7 +613,8 @@ async function conversations() {
   const firstHelp = last(u).reply!.text;
   u = await act(c, u, "ask", { message: "idk what you mean" });
   assert.notEqual(last(u).reply!.text, firstHelp);
-  assert.match(last(u).reply!.text, /smaller/);
+  assert.match(last(u).reply!.text, /Compare the inputs/);
+  assert.match(last(u).reply!.text, /\[\]/, "the contrast includes a concrete empty-list case");
   // C05: a narrow question about the signature is answered from the draft itself.
   u = await act(c, u, "ask", {
     draft: "def first_last(values):\n    pass\n",
@@ -807,6 +911,73 @@ async function skillTimeline() {
   assert.equal(child.stage, "solved");
   assert.equal(linked(await learningRecord(a)), true);
   assert.equal(linked(await disputeRecord(a, s.id, "Please recheck the observation.")), false);
+}
+
+async function protectedHints() {
+  const owner = await learner();
+  let s = await open(owner, "boundary");
+  const leak = "Once you find a match, keep looking toward the lower end so you can locate the earliest one.";
+  const proposal = (move: string, text: string) => (data: any) =>
+    ({ ...scriptedTutor(data), move, text, verdict: "none", show_cases: [] });
+  try {
+    // Even an answer-shaped paraphrase of the private decision needs review on a hint request.
+    handlers.tutor = proposal("answer", leak);
+    let reviewed = false;
+    handlers.hintReview = data => {
+      reviewed = true;
+      assert.equal(data.candidate, leak);
+      assert.ok(data.decisions.length);
+      return { verdict: "reveals_decision", tactic: "subgoal", learner_still_decides: "" };
+    };
+    s = await act(owner, s, "ask", { message: "One hint; leave the search rule to me." });
+    assert.ok(reviewed);
+    const first = last(s).reply!;
+    assert.equal(first.kind, "hint");
+    assert.equal(first.basis, "prepared");
+    assert.doesNotMatch(JSON.stringify(first), /lower end|earliest one/);
+    const before = calls.hintReview;
+    handlers.tutor = proposal("hint", first.text);
+    s = await act(owner, s, "hint");
+    assert.equal(calls.hintReview, before, "a word-for-word repeat requires no extra inference");
+    assert.match(last(s).reply!.text, /Compare the inputs/);
+    assert.notEqual(last(s).reply!.text, first.text);
+    // A useful customized hint can pass, then a paraphrase using the same tactic cannot.
+    const custom = "Picture a row of lockers with identical labels. What would count as finding both ends of one group?";
+    handlers.tutor = proposal("hint", custom);
+    handlers.hintReview = () => ({ verdict: "useful", tactic: "analogy", learner_still_decides: "how to search after a match" });
+    s = await act(owner, s, "hint");
+    assert.equal(last(s).reply!.text, custom);
+    handlers.tutor = proposal("hint", "Imagine labeled lockers in a row. Which ones mark both ends of the group?");
+    s = await act(owner, s, "ask", { message: "I'm still stuck" });
+    assert.doesNotMatch(last(s).reply!.text, /lockers/i);
+    handlers.tutor = proposal("hint", "use: self_explanation");
+    s = await act(owner, s, "hint", { draft: "lo = 0" });
+    assert.match(last(s).reply!.text, /lo = 0/);
+    // Existing generated footholds may contain a solution. Even an outage cannot surface them.
+    const fresh = await startSession(owner, { restartOf: s.id });
+    handlers.tutor = () => Response.json({ error: { message: "temporarily unavailable" } }, { status: 503 });
+    const offline = await act(owner, fresh, "hint");
+    assert.equal(last(offline).reply!.text, first.text);
+    const again = await act(owner, offline, "hint");
+    assert.match(last(again).reply!.text, /Compare the inputs/);
+    const partial = await act(owner, again, "ask", {
+      draft: "lo = 0", message: "One small hint without naming the method.",
+    });
+    assert.equal(last(partial).reply!.basis, "prepared");
+    assert.match(last(partial).reply!.text, /lo = 0/);
+    handlers.tutor = proposal("hint", leak);
+    handlers.hintReview = () => ({ malformed: true });
+    const unchecked = await act(owner, partial, "hint");
+    assert.equal(last(unchecked).reply!.basis, "prepared");
+    assert.doesNotMatch(last(unchecked).reply!.text, /lower end/);
+    const narrow = await act(owner, unchecked, "ask", {
+      message: "Don't give me a hint. Is this assignment valid Python? Only answer that.",
+    });
+    assert.equal(last(narrow).status, "retryable", "a wrongly labelled hint is withheld on a factual-only request");
+  } finally {
+    handlers.tutor = undefined;
+    handlers.hintReview = undefined;
+  }
 }
 
 async function recurringHint() {
@@ -1178,6 +1349,7 @@ async function main() {
   installProvider();
   const groups: [string, () => Promise<void>][] = [
     ["intake and preparation", intake],
+    ["typed reveals", typedReveals],
     ["retry a limited plan", recoverLimitedPlan],
     ["workspace actions", actions],
     ["conversations", conversations],
@@ -1186,6 +1358,7 @@ async function main() {
     ["reliability and privacy", reliability],
     ["skill timeline", skillTimeline],
     ["recurring hint", recurringHint],
+    ["protected hints", protectedHints],
     ["older sessions", legacy],
     ["no model configured", withoutModel],
   ];

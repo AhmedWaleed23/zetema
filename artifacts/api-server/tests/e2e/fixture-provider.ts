@@ -48,6 +48,8 @@ export function installFixtureProvider() {
       if (/\(invalid\)/.test(message)) output = { move: "assess", text: "Your function returns (9, 9) for that list.", verdict: "solved" };
       else output = scriptedTutor(data);
     }
+    else if (system.startsWith("You review a proposed tutoring hint"))
+      output = { verdict: "useful", tactic: "prediction", learner_still_decides: "how to repair the draft" };
     else if (system.startsWith("You propose one follow-up")) output = scriptedFollowUp(data);
     else if (system.startsWith("You review a learner")) {
       // The explanation text selects the scripted reviewer behaviour for the legacy review screen.

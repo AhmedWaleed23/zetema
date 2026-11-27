@@ -37,13 +37,13 @@ import {
   type RunView,
   type TurnContext,
   callInput,
-  containsCode,
   evidenceForModel,
   evidenceOnly,
   gatherEvidence,
   runView,
   validateTutor,
 } from "./turn";
+import { excludesHint, planHints, requestsHint, reviewHint, type HintTactic } from "./hints";
 import {
   FOLLOW_PROMPT,
   followJsonSchema,
@@ -806,7 +806,37 @@ const addHelp = (state: State, kind: string, turnId: string) => {
   state.help.push({ kind, turnId, at: now() });
 };
 
-// The same function serves the step buttons and a typed request the tutor reads as asking for a step.
+function typedRevealAmount(message: string): "next" | "all" | null {
+  // Only a direct request can reveal steps. Match the entire message so a
+  // quotation, negation or a later qualification cannot authorize a reveal.
+  const text = message.trim().toLowerCase().replace(/\s+/g, " ");
+  const request =
+    /^(?:please[ ,]+)?(?:(?:(?:can|could|would|will) you )?(?:(?:just|only) )?(?:show(?: me)?|give me)|(?:let me|(?:can|could|may) i|i (?:want to|would like to)) see)(?: please)? /;
+  if (!request.test(text)) return null;
+  const scope = text
+    .replace(request, "")
+    .replace(/[.!?]+$/, "")
+    .replace(/,? please$/, "");
+  const solution =
+    /^(?:the )?(?:(?:full|whole|entire|rest of the) )?(?:worked )?solution(?: now)?(?:,? (?:with|including) (?:the )?code)?$/;
+  const allSteps =
+    /^(?:all (?:of )?(?:the )?|the (?:rest|remainder) of the )(?:remaining )?(?:worked )?steps$/;
+  if (solution.test(scope) || allSteps.test(scope))
+    return "all";
+  const singleStep =
+    /^(?:(?:just|only) )?(?:the next|next|a(?: single)?|one(?: more)?|another) (?:worked )?step(?: only)?$/;
+  if (singleStep.test(scope))
+    return "next";
+  return null;
+}
+
+const REVEAL_BUTTONS: Partial<Record<Action, "next" | "all" | "why">> = {
+  step: "next",
+  all_steps: "all",
+  why: "why",
+};
+
+// The same function serves the step buttons and direct typed requests.
 function revealSteps(
   state: State,
   planRow: PlanRow | null,
@@ -942,7 +972,11 @@ export async function submitTurn(owner: string, id: string, input: TurnInput) {
         tries: tries + 1,
       };
     }
-    if (MODEL_ACTIONS.includes(input.action)) {
+    const revealAmount =
+      input.action === "ask"
+        ? typedRevealAmount(input.message)
+        : REVEAL_BUTTONS[input.action];
+    if (!revealAmount && MODEL_ACTIONS.includes(input.action)) {
       const inflight: TurnRow[] = (
         await client.query(
           "SELECT * FROM tutor_turns WHERE session_id=$1 AND status='pending' AND kind<>'run'",
@@ -980,19 +1014,11 @@ export async function submitTurn(owner: string, id: string, input: TurnInput) {
       draft: input.draft,
       version: state.version,
     };
-    if (
-      input.action === "step" ||
-      input.action === "all_steps" ||
-      input.action === "why"
-    ) {
+    if (revealAmount) {
       const reply = revealSteps(
         state,
         await getPlan(owner, state.planKey),
-        input.action === "step"
-          ? "next"
-          : input.action === "all_steps"
-            ? "all"
-            : "why",
+        revealAmount,
         input.turnId,
         row.kind === "followup",
         input.stepIndex,
@@ -1252,6 +1278,21 @@ async function modelAction(
     plan: planRow?.status ?? "missing",
     codeRun: !!evidence?.ran,
   };
+  const priorHints = (history as TurnRow[])
+    .filter(t => t.reply?.kind === "hint" && (t.request?.version ?? 1) === state.version &&
+      (t.request?.draft ?? "").trim() === ctx.draft.trim())
+    .map(t => ({ tactic: t.evidence?.hintTactic as HintTactic | undefined, text: String(t.reply.text) }));
+  const hintRequested = requestsHint(action, ctx.message, priorHints.length > 0);
+  const options = planHints(ctx, priorHints);
+  const preparedHint = (hint: typeof options[number], notice: string, noCode = false): Outcome => ({
+    status: "delivered", kind: action,
+    reply: { ...note(hint.text, "hint"), basis: "prepared", ...(notice ? { notice } : {}) },
+    evidence: { basis: "prepared", hintTactic: hint.tactic },
+    apply: st => {
+      if (noCode) st.prefs.noCode = true;
+      addHelp(st, "hint", turnId);
+    },
+  });
 
   const settleAttempt = (st: State, a: Assessment | null, idea: string) => {
     const attempt = st.attempts.find((x) => x.turnId === turnId);
@@ -1299,27 +1340,8 @@ async function modelAction(
         evidence: { classification, basis: "prepared" },
         apply: (st) => addHelp(st, "explanation", turnId),
       };
-    const foothold = plan?.footholds[state.reveals.footholds];
-    if (
-      action === "hint" &&
-      untailored &&
-      foothold &&
-      !(state.prefs.noCode && containsCode(foothold))
-    )
-      return {
-        status: "delivered",
-        kind: "hint",
-        reply: {
-          ...note(foothold, "hint"),
-          basis: "prepared",
-          notice: `${why} This is a general starting point prepared for the problem, not a reading of your work.`,
-        },
-        evidence: { classification, basis: "prepared" },
-        apply: (st) => {
-          st.reveals.footholds += 1;
-          addHelp(st, "hint", turnId);
-        },
-      };
+    if (((action === "hint" && untailored) || (hintRequested && !!ctx.draft.trim())) && options[0])
+      return preparedHint(options[0], `${why} Here is a practice prompt you can try.`);
     const configured = classification !== "configuration";
     return {
       status: configured ? "retryable" : "failed",
@@ -1357,6 +1379,7 @@ async function modelAction(
     if (prior.rows.length) recurringDecision = target.name;
   }
   const payload = {
+    ...(action === "hint" || action === "ask" ? { hint_options: options, previous_hints: priorHints } : {}),
     ...(recurringDecision ? { previously_observed_decision: recurringDecision } : {}),
     assignment: row.problem_text,
     plan: plan
@@ -1458,10 +1481,45 @@ async function modelAction(
         ),
       );
       diagnostics.validation = valid.reasons;
+      if (hintRequested && options[0])
+        return { diagnostics, outcome: preparedHint(options[0], "Here is a practice prompt you can try.") };
       return { outcome: fallback("invalid_output"), diagnostics };
     }
     await finishInference(requestId, result);
+    requestId = undefined;
     const out = valid.output;
+    let hintTactic: HintTactic | undefined;
+    if (out.move === "hint" && excludesHint(ctx.message))
+      return { diagnostics, outcome: fallback("invalid_output") };
+    if (hintRequested || out.move === "hint") {
+      // The model may pick a bounded question (one call) or write a more specific
+      // hint. Only the latter needs an independent reading before disclosure.
+      const hintContext = out.preference === "no_code" ? { ...ctx, noCode: true } : ctx;
+      const allowedHints = hintContext === ctx ? options : planHints(hintContext, priorHints);
+      const plainReply = out.verdict === "none" && !valid.assessment && !out.show_cases.length;
+      const selectionId = /^use:\s*([a-z_]+)$/i.exec(out.text.trim())?.[1]?.toLowerCase();
+      const chosen = plainReply && out.move === "hint" &&
+        allowedHints.find(h => selectionId === h.tactic || out.text.trim() === h.text);
+      if (chosen) {
+        out.text = chosen.text;
+        hintTactic = chosen.tactic;
+      } else {
+        try {
+          if (plainReply && ["hint", "ask", "answer", "explain"].includes(out.move) && !out.text.startsWith("use:")) {
+            hintTactic = await reviewHint(owner, hintContext, priorHints, out.text) ?? undefined;
+          }
+        } catch (error) {
+          diagnostics.hintReview = error instanceof AppError ? error.classification : "unavailable";
+        }
+        if (!hintTactic) {
+          const replacement = allowedHints[0];
+          if (!replacement) return { diagnostics, outcome: fallback("invalid_output") };
+          return { diagnostics, outcome: preparedHint(replacement, "Here is a practice prompt you can try.", out.preference === "no_code") };
+        }
+      }
+      out.move = "hint";
+      // The review applies only to the text. Never display unchecked secondary fields.
+    }
     diagnostics.move = out.move;
     const common = (st: State) => {
       if (out.preference !== "none")
@@ -1478,30 +1536,6 @@ async function modelAction(
       if (out.move === "review_prediction" && pending && st.pending?.turnId === pending.turnId)
         st.pending = null;
     };
-    if (out.move === "show_step" || out.move === "show_all_steps") {
-      const copy = structuredClone(state);
-      const reply = revealSteps(
-        copy,
-        planRow,
-        out.move === "show_step" ? "next" : "all",
-        turnId,
-        row.kind === "followup",
-      );
-      return {
-        diagnostics,
-        outcome: {
-          status: "delivered",
-          kind: "reveal",
-          reply,
-          evidence: { basis: "prepared", move: out.move },
-          apply: (st) => {
-            common(st);
-            Object.assign(st, { reveals: copy.reveals, faded: copy.faded });
-            st.help.push(...copy.help.slice(state.help.length));
-          },
-        },
-      };
-    }
     if (out.move === "run") {
       const ran = await runAction({
         ...s,
@@ -1519,8 +1553,8 @@ async function modelAction(
     const reply: Reply = {
       kind: KIND_FOR[out.move]!,
       text: out.text,
-      scope: out.scope || null,
-      quote: out.quote || null,
+      scope: hintTactic ? null : out.scope || null,
+      quote: hintTactic ? null : out.quote || null,
       cases: [
         ...revealed,
         ...valid.cases.filter((c) => !revealed.some((r) => r.id === c.id)),
@@ -1539,6 +1573,7 @@ async function modelAction(
         evidence: {
           basis: valid.assessment?.basis ?? "model",
           move: out.move,
+          ...(hintTactic ? { hintTactic } : {}),
           decision: out.decision,
           idea: out.idea,
           usage: result.usage,

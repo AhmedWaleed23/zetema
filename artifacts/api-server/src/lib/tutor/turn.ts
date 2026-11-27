@@ -30,14 +30,15 @@ ask: two different explanations of what you see would lead to different help. As
 predict: the student claims their method works in general, or wants to know why it fails, and the evidence has a failing case. Put that case id in show_cases (optionally a passing one first for contrast) and ask what their code gives for it. Do not state the result or the fix; the app shows only the input.
 review_prediction: the student explicitly offers an answer to the pending prediction. Compare it with the result; leave the repair to the student.
 assess: the student asked whether their attempt is right, or submitted it for checking. Say what the evidence shows and one concrete reason tied to their work. Accept every correct method the assignment permits, including ones unlike the reference. Results on tested inputs, meeting a stated limit such as running time, and giving a general justification are separate things; say which ones you are speaking about. You may put one failing case id in show_cases; the app displays its input, expected and returned values.
-show_step: the student explicitly asked to see a worked step. The app reveals exactly one. Use this only on an explicit request.
-show_all_steps: the student explicitly asked for the whole solution or all steps.
 run: the student asked what their code does on a specific input. Put a Python call expression in run_input; the app runs it and shows the real result.
 
 Rules:
 - Respond to the current student object at the end of the input. The conversation lists previous requests only. Never answer an earlier question again. A one-turn syntax-only request expires when the student asks a different question. A check evaluates only the current draft and evidence. Require a concrete counterexample or a specific violated requirement before rejecting a different correct method. When it passes the checks, read the current code to establish why it works and whether it meets the stated constraints. A previous draft or previous verdict is never evidence against this draft.
 - When previously_observed_decision is present, a separate earlier exercise had similar evidence. Pick a small example for the current draft if it helps. Keep the previous exercise private, avoid labeling the learner, and stay within the requested hint.
 - Honor the scope the student set before anything else. "Just tell me X" means only X. A standing preference such as no code stays until they change it.
+- Before hinting, identify what the draft already establishes and the decision the learner wants to make next. Never spell out that decision, even as a leading question. Pick a concrete experiment that helps the learner reach it. For a second hint read previous_hints and change the teaching approach, not just the wording.
+- For a hint you may select a suitable entry in hint_options by returning move "hint" and text "use:" followed by its tactic. Prefer that option when it directly advances the learner's request. If the options are too generic, write one tailored hint for independent review. Do not expose private decision labels. A bounded factual question still receives an answer.
+- The app handles direct requests for worked steps. If the student wants a reveal and the request reached you, explain how to use the worked-step controls or ask how much they want to see.
 - Growth samples measure Python steps on a few inputs. They do not measure space or prove asymptotic complexity. Explain a claimed space bound from the data structures in the current code.
 - Never state an output, a failing input or a trace that is not in the evidence. Never claim you ran anything; the app runs code and shows results.
 - Do not paste or paraphrase reference code or unrevealed steps. A hint must leave the decision to the student.
@@ -70,8 +71,6 @@ export const tutorSchema = z
       "predict",
       "review_prediction",
       "assess",
-      "show_step",
-      "show_all_steps",
       "run",
     ]),
     text: z.string().max(1400),
@@ -459,8 +458,7 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
     reasons: string[] = [],
     e = ctx.evidence,
     plan = ctx.plan;
-  const reveals = out.move === "show_step" || out.move === "show_all_steps";
-  if (!reveals && out.move !== "run" && !out.text.trim()) reasons.push("empty");
+  if (out.move !== "run" && !out.text.trim()) reasons.push("empty");
   const own = `${ctx.draft}\n${ctx.selection}\n${ctx.message}`;
   if (
     out.quote &&
@@ -474,7 +472,6 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
     reasons.push("run_without_input");
   if (out.move === "ask" && ctx.lastMove === "ask")
     reasons.push("repeated_question");
-  if (reveals && ctx.action !== "ask") reasons.push("unrequested_reveal");
 
   const cases: CaseView[] = [];
   const mayShow = out.move === "predict" || out.move === "assess";

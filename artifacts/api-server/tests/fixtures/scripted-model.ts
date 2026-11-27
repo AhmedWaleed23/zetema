@@ -196,6 +196,8 @@ export function scriptedTutor(data: any) {
     request === "hint" ||
     /\b(stuck|idk|i don'?t know|no idea|hint)\b/i.test(message)
   ) {
+    if (data.hint_options?.length)
+      return reply({ move: "hint", scope: "one practice prompt", text: "use:" + data.hint_options[0].tactic });
     const given = talk.filter(
       (t) => t.tutor_move === "hint" || t.tutor_move === "question",
     ).length;
@@ -212,19 +214,6 @@ export function scriptedTutor(data: any) {
       text,
     });
   }
-  if (
-    /show.{0,20}(all|every|whole|full|entire).{0,20}(steps|solution)|full solution|whole solution/i.test(
-      message,
-    )
-  )
-    return reply({ move: "show_all_steps", scope: "the whole solution" });
-  if (
-    /(show|give|see).{0,20}(a|one|next|first|another)?\s*(worked\s+)?step/i.test(
-      message,
-    ) &&
-    !/don'?t|do not|no more/i.test(message)
-  )
-    return reply({ move: "show_step", scope: "one worked step" });
   const run = message.match(
     /(?:run|what does (?:it|my code|this) (?:return|give|do)).{0,20}?(?:on|for|with)\s+(.+?)\??$/i,
   );
