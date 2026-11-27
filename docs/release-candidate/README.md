@@ -4,12 +4,12 @@ You already have collaborator access to this private repository. Use your own Gi
 
 ## Start the build
 
-1. Use a clean clone or a clean existing checkout. From the repository root, run the following. The ancestry check should exit successfully. If rerunning the handoff, resume the existing candidate branch and its PR.
+1. This handoff is under owner review in [PR #8](https://github.com/AhmedWaleed23/explainit/pull/8). While it is open, use your own clean checkout and start from its branch with the commands below. The ancestry check should exit successfully. If #8 has already merged, substitute `origin/main` in both commands below that name the handoff branch. If resuming an existing candidate, return to that branch and PR.
 
    ```sh
    git fetch origin
-   git merge-base --is-ancestor e577078b0bc28fe40d96f4681c514bd6c9aea941 origin/main
-   git switch -c release/claude-candidate origin/main
+   git merge-base --is-ancestor e577078b0bc28fe40d96f4681c514bd6c9aea941 origin/handoff/release-candidate
+   git switch -c release/claude-candidate origin/handoff/release-candidate
    ```
 
 2. Give Claude access to this checkout. The owner supplies the **Chapters** and **Assignments 1–10** ZIPs separately. Put them in a private directory outside the checkout and tell Claude their local paths. Assignment 11 stays with the owner until the candidate and scoring rules are frozen.
@@ -18,7 +18,7 @@ You already have collaborator access to this private repository. Use your own Gi
 
    > Read `docs/release-candidate/CLAUDE-RELEASE-CANDIDATE-MEGA-PROMPT.md` in full and execute it on the current candidate branch. Start with the evidence index below. Record the exact starting revision. Work through the available checks and return one draft PR for owner review. Use the course archives at the private paths I provide. Follow the budget and holdout rules in the brief.
 
-4. Push the candidate branch using your collaborator access and open a **draft PR against main**. Include the tested revision, results, limitations, and owner decisions. The owner handles final approval, deployment and the Ghaia submission.
+4. Push the candidate branch using your collaborator access. While #8 is open, open your own **draft PR against `handoff/release-candidate`** so its diff shows just the new build. Once #8 merges, retarget your draft to `main`, integrate any intervening changes and retest. If #8 has already merged when you start, target `main` directly. Include the tested revision, results, limitations, and owner decisions. The owner handles final approval, deployment and the Ghaia submission.
 
 **[Open the complete Claude prompt](CLAUDE-RELEASE-CANDIDATE-MEGA-PROMPT.md)**
 
