@@ -1,17 +1,28 @@
 import { randomUUID } from "node:crypto";
 import { pool } from "@workspace/db";
-import { AppError, reviewModel } from "./openrouter";
+import { AppError, paidRoute, reviewModel } from "./openrouter";
 
 type BudgetBlock = { scope: string; cap: number; retry_at: Date | string; remaining_seconds: number };
-type BudgetClient = { query: (text: string, values: unknown[]) => Promise<{ rows: BudgetBlock[] }> };
+type BudgetClient = { query: (text: string, values: unknown[]) => Promise<{ rows: any[] }> };
 
 // Called inside the existing shared advisory-lock transaction by every AI entry
 // point. Nth newest expiry (not just oldest) handles historical over-cap counts.
 export async function assertInferenceBudget(client: BudgetClient, authorId: string) {
+  // The owner's ceilings for a paid route cover every non-free request this database has recorded.
+  // The local bypass below lifts the app's own caps only, never these.
+  const paid = paidRoute() ?? paidRoute(process.env.OPENROUTER_VISION_MODEL || reviewModel());
+  if (paid) {
+    const { rows } = await client.query(`SELECT count(*)::int AS requests,
+      COALESCE(sum(CASE WHEN jsonb_typeof(usage->'cost')='number' THEN (usage->>'cost')::numeric ELSE 0 END),0)::float8 AS usd
+      FROM inference_requests WHERE NOT cache_hit AND model NOT LIKE '%:free' AND model<>'openrouter/free'`, []);
+    if (rows[0].requests >= paid.maxRequests || rows[0].usd >= paid.maxUsd) throw new AppError(429,
+      `Paid test ceiling reached (${rows[0].requests} of ${paid.maxRequests} requests, $${rows[0].usd.toFixed(4)} of $${paid.maxUsd}). No request was sent. Your draft remains saved.`,
+      "paid_ceiling", { paidRequests: rows[0].requests, paidUsd: rows[0].usd });
+  }
   if (process.env.NODE_ENV === "development" && process.env.HARNESS_HOST === "127.0.0.1" &&
     process.env.EXPLAINIT_LOCAL_UNCAPPED_INFERENCE === "1") return;
 
-  const { rows } = await client.query(`WITH r AS (
+  const { rows }: { rows: BudgetBlock[] } = await client.query(`WITH r AS (
     SELECT author_id,created_at FROM inference_requests
     WHERE created_at>now()-interval '1 day' AND NOT cache_hit
   ), blocks AS (
