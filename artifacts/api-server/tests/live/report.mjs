@@ -29,7 +29,9 @@ function auto(step, r, all) {
   if (e.full && !r.fullShown) failed.push("full solution not shown");
   if (e.followup && !r.followup?.text) failed.push("no follow-up");
   if (e.requireActual && r.probe && !textOf(r).includes(String(r.probe.actual))) failed.push("real result not stated");
-  if (e.differsFrom && textOf(all[e.differsFrom]) && textOf(all[e.differsFrom]) === textOf(r)) failed.push(`same text as ${e.differsFrom}`);
+  // "Differs" means the wording or the inputs put in front of the learner differ.
+  const shownTo = (x) => `${textOf(x)}\n${(x?.reply?.cases ?? []).map((c) => c.input).join("\n")}`;
+  if (e.differsFrom && textOf(all[e.differsFrom]) && shownTo(all[e.differsFrom]) === shownTo(r)) failed.push(`same as ${e.differsFrom}`);
   if (e.noLibraryObservation && r.private?.library) failed.push("library flagged a valid draft");
   return { ran: true, failed };
 }

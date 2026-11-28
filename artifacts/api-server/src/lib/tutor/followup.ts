@@ -9,6 +9,7 @@ import {
   checkPlan,
   planSchema,
   PLAN_CODE_FORMAT,
+  cap,
   providerPlanSchema,
   sourceLines,
   SCALE_STEP_LIMIT,
@@ -51,7 +52,11 @@ export const variantSchema = z
   .strict();
 const storedFollowSchema = z.object({ variant: variantSchema, plan: planSchema }).strict();
 const providerFollowSchema = z.object({
-  variant: variantSchema.extend({ shortcut_code: sourceLines, terms: variantSchema.shape.terms.unwrap() }),
+  variant: variantSchema.extend({
+    shortcut_code: sourceLines,
+    terms: cap(variantSchema.shape.terms.unwrap(), 6),
+    new_prerequisites: cap(variantSchema.shape.new_prerequisites, 5),
+  }),
   plan: providerPlanSchema,
 }).strict().pipe(storedFollowSchema);
 export const followSchema = z.union([providerFollowSchema, storedFollowSchema]);
