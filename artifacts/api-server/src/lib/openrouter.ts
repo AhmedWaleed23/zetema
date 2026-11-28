@@ -59,6 +59,14 @@ export async function checkModel(model: string, vision = false) {
   return entry;
 }
 let quotaBlockedUntil = 0;
+// Gemini rejects the plan schema's size and range limits as too complex (HTTP 400). The paid route
+// sends the same shape without them; every reply is still validated here against the full schema.
+const BOUNDS = ["$schema", "pattern", "maxLength", "minLength", "maxItems", "minItems", "minimum", "maximum"];
+function withoutBounds(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutBounds);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !BOUNDS.includes(key)).map(([key, inner]) => [key, withoutBounds(inner)]));
+}
 const perMillion = (perToken: unknown) => Number((Number(perToken) * 1e6).toPrecision(12));
 export function classifyProvider(status: number, body: any) {
   const message = String(body?.error?.message ?? "");
@@ -108,7 +116,7 @@ async function rawRequestStructured(prompt: string, data: unknown, model = revie
       provider: { max_price: paid ? { prompt: perMillion(entry.pricing.prompt), completion: perMillion(entry.pricing.completion) }
         : { prompt: 0, completion: 0 }, allow_fallbacks: false, require_parameters:true },
       response_format: schema && entry.supported_parameters.includes("structured_outputs")
-        ? {type:"json_schema",json_schema:{name:"assessment",strict:true,schema}} : { type: "json_object" },
+        ? {type:"json_schema",json_schema:{name:"assessment",strict:true,schema:paid ? withoutBounds(schema) : schema}} : { type: "json_object" },
       ...(entry.supported_parameters.includes("reasoning") ? { reasoning: { enabled: false } } : {}),
       messages: [
         { role: "system", content: prompt },

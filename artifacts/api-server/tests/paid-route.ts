@@ -52,8 +52,10 @@ async function main() {
   // free-model quota does not block it.
   configure(optIn);
   assert.equal(aiAvailable(), true);
-  const result = await requestStructured("p", {});
+  const bounded = { type: "object", properties: { items: { type: "array", maxItems: 3, items: { type: "string", maxLength: 5 } } }, required: ["items"] };
+  const result = await requestStructured("p", {}, PAID, undefined, bounded);
   assert.equal(result.model, PAID);
+  assert.deepEqual(sent[0].response_format.json_schema.schema, { type: "object", properties: { items: { type: "array", items: { type: "string" } } }, required: ["items"] });
   assert.deepEqual(sent[0].provider, { max_price: { prompt: 0.25, completion: 1.5 }, allow_fallbacks: false, require_parameters: true });
   assert.equal(sent[0].model, PAID);
 
