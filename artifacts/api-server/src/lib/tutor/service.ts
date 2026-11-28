@@ -23,6 +23,7 @@ import {
   planKey,
   planStalled,
   hasUnusableChecks,
+  evidenceFloor,
   verifiedInputCount,
   waitForPlan,
   timeBound,
@@ -128,7 +129,13 @@ type State = {
     at: string;
     reason: "confirmed" | "corrected" | "clarified";
   }[];
-  reveals: { steps: number; why: number[]; full: boolean; footholds: number };
+  reveals: {
+    steps: number;
+    why: number[];
+    full: boolean;
+    footholds: number;
+    outlined?: number[];
+  };
   prefs: { noCode: boolean };
   help: { kind: string; turnId: string; at: string }[];
   attempts: AttemptRecord[];
@@ -365,7 +372,7 @@ function dependable(plan: Plan | null, check: PlanCheck | null, state: State) {
     return false;
   return (
     plan.language !== "python" ||
-    (check.executable && verifiedInputCount(check) >= 3)
+    (check.executable && evidenceFloor(check).met)
   );
 }
 function planView(planRow: PlanRow | null, state: State) {
@@ -462,7 +469,10 @@ function planView(planRow: PlanRow | null, state: State) {
       ...ready,
       status: "limited" as const,
       retryable,
-      note: `Only ${ready.checkedCases} distinct test inputs were verified. Grading needs at least three. You can still ask questions and run your code.`,
+      note:
+        ready.checkedCases >= 3
+          ? `The ${ready.checkedCases} verified test inputs all have the same expected result, which is too little to call an attempt right or wrong. Checking still shows what your code returned on them, and you can ask questions and run your code.`
+          : `Only ${ready.checkedCases} distinct test inputs were verified, and a right-or-wrong judgement needs at least three. Checking still shows what your code returned on them, and you can ask questions and run your code.`,
     };
   return {
     ...ready,
@@ -930,6 +940,24 @@ function revealSteps(
     );
   }
   const i = state.reveals.steps;
+  // A step that carries half or more of the solution's code is first described without it. The
+  // final step and steps marked as containing the answer already ask for consent in the workspace.
+  const lines = (code: string) => code.split("\n").filter((l) => l.trim()).length;
+  const outlined = state.reveals.outlined ?? [];
+  if (
+    i < plan.steps.length - 1 &&
+    !plan.steps[i]!.contains_answer &&
+    !outlined.includes(i) &&
+    lines(plan.reference) >= 4 &&
+    lines(plan.steps[i]!.code) * 2 >= lines(plan.reference)
+  ) {
+    state.reveals.outlined = [...outlined, i];
+    addHelp(state, "step_outline", turnId);
+    return shown(
+      `Step ${i + 1}, described without its code because it carries most of the solution. Try writing it yourself; ask for the step again if you want to see the code.`,
+      [{ ...stepView(i, false), code: null }],
+    );
+  }
   state.reveals.steps += 1;
   if (state.reveals.steps === plan.steps.length) state.reveals.full = true;
   addHelp(state, state.reveals.full ? "full_solution" : "step", turnId);
@@ -1343,7 +1371,9 @@ async function modelAction(
   };
   // A hint request on a draft that matches a library entry gets the entry's contrast first: two real
   // inputs with their results held back, so the learner's prediction can show which explanation fits.
-  if (lib && hintRequested && !state.prefs.noCode && !(sameDraft(state) && state.diagnosis!.probed)) {
+  // A request that sets its own limit ("no code", "without examples") goes to the model instead.
+  const qualified = /\b(no|without|don'?t|do not|avoid|skip)\b/i.test(request.message ?? "");
+  if (lib && hintRequested && !qualified && !state.prefs.noCode && !(sameDraft(state) && state.diagnosis!.probed)) {
     const shown = [lib.contrastId, lib.caseId]
       .map((cid) => cid && evidenceCase(plan!, check!, evidence!, cid))
       .filter((c): c is CaseView => !!c);
@@ -2034,6 +2064,7 @@ const HELP_LABEL: Record<string, string> = {
   explanation: "an explanation of a term or idea",
   hint: "a hint",
   step: "a worked step",
+  step_outline: "a worked step described without its code",
   step_reason: "the reason for a worked step",
   full_solution: "the full worked solution",
   counterexample: "a test input chosen by the tutor",

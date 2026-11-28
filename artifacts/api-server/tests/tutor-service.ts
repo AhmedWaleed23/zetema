@@ -330,7 +330,17 @@ async function typedReveals() {
     draft: "lo = 0",
   });
   button = await act(owner, button, "step", { draft: "lo = 0" });
+  // The first step of this plan carries half of the solution's code, so a request for a start gets
+  // its description only; asking again shows the code. Typed and button requests behave the same.
   assert.deepEqual(last(typed).reply, last(button).reply);
+  assert.match(last(typed).reply!.text, /described without its code/);
+  assert.equal(last(typed).reply!.steps[0]!.code, null);
+  assert.ok(last(typed).reply!.steps[0]!.action.length > 10);
+  assert.equal(typed.steps.shown.length, 0);
+  typed = await act(owner, typed, "ask", { message: "show me one step" });
+  button = await act(owner, button, "step");
+  assert.deepEqual(last(typed).reply, last(button).reply);
+  assert.ok(last(typed).reply!.steps[0]!.code);
   assert.equal(typed.steps.shown.length, 1);
   assert.equal(typed.steps.full, false);
 
@@ -373,7 +383,7 @@ async function typedReveals() {
     [typed.id],
   );
   assert.deepEqual(rows[0].state.help.map((entry: { kind: string }) => entry.kind), [
-    "step", "step", "full_solution",
+    "step_outline", "step", "step", "full_solution",
   ]);
 
   let guarded = await startSession(owner, { restartOf: typed.id });
@@ -427,6 +437,8 @@ async function actions() {
   let s = await open(a, "boundary");
   // B03/B04: one deliberate click shows one step, nothing more; "why" explains it; the draft survives.
   s = await act(a, s, "step", { draft: "lo = 0" });
+  assert.equal(last(s).reply?.steps[0]?.code, null, "a large first step is described before its code is shown");
+  s = await act(a, s, "step");
   assert.equal(last(s).reply?.steps.length, 1);
   assert.equal(last(s).reply?.steps[0]?.why, null);
   assert.equal(s.steps.shown.length, 1);
@@ -441,7 +453,7 @@ async function actions() {
   assert.match(last(s).reply!.steps[0]!.why!, /halves/);
   assert.equal(
     s.turns.length,
-    2,
+    3,
     "F03: a repeated click with the same id is one action",
   );
   assert.equal(s.draft, "lo = 0");
@@ -994,6 +1006,10 @@ async function recurringHint() {
     current = await ready(owner, (await startSession(owner, { submissionId: next.id })).id);
   } finally { handlers.plan = undefined; }
   current = await act(owner, current, "check", { draft: wrong });
+  // This draft returns inside its loop, so the first hint is the library's contrast; the next one
+  // reaches the model and may use the earlier observation.
+  current = await act(owner, current, "hint");
+  assert.equal(last(current).reply!.kind, "predict");
   current = await act(owner, current, "hint");
   assert.equal(tutorPayloads.at(-1).previously_observed_decision, boundary.plan.decisions[0]!.name);
   await disputeRecord(owner, original.id, "This observation did not fit my approach.");

@@ -5,7 +5,7 @@ import {
   type Plan,
   type PlanCheck,
   caseCalls,
-  verifiedInputCount,
+  evidenceFloor,
   checkPlan,
   planSchema,
   PLAN_CODE_FORMAT,
@@ -29,7 +29,7 @@ Requirements:
 
 ${PLAN_CODE_FORMAT}
 Return JSON only with two fields.
-variant: title; prompt (the complete problem as the student will read it); same (privately, what reasoning stayed the same); changed (privately, what is different); shortcut (the tempting wrong approach in words); shortcut_code (a Python function with the same name as the plan's entry that implements that shortcut); new_prerequisites (anything the student must know that the original did not need; empty if nothing).
+variant: title; prompt (the complete problem as the student will read it); same (privately, what reasoning stayed the same); changed (privately, what is different); shortcut (the tempting wrong approach in words); shortcut_code (a Python function with the same name as the plan's entry that implements that shortcut); new_prerequisites (anything the student must know that the original did not need; empty if nothing); terms (for the title and each story word that names a quantity or condition, at most 6: term, used_as is what it means in this problem, usual_meaning is what a reader would normally take it to mean, consistent is false when the two differ; rename anything inconsistent before returning).
 plan: a complete private teaching plan for the new problem, in exactly the format of a problem plan (title, language, stated_language, summary, constraints, ambiguity, entry, reference, oracle, alternatives, cases, compare, scaling, concept, footholds, steps, decisions). For each Python test case, args is a tuple literal of positional arguments, including a trailing comma for one argument, and expected is a Python literal as a string (such as "4"). Include at least six varied cases with independently calculated results. The oracle must define the same named function as the reference. The plan title must equal the variant title. Include a case the shortcut gets wrong. ambiguity must be null.`;
 
 export const variantSchema = z
@@ -41,11 +41,17 @@ export const variantSchema = z
     shortcut: z.string().max(600),
     shortcut_code: z.string().max(3000),
     new_prerequisites: z.array(z.string().max(200)).max(5),
+    terms: z.array(z.object({
+      term: z.string().max(80),
+      used_as: z.string().max(200),
+      usual_meaning: z.string().max(200),
+      consistent: z.boolean(),
+    }).strict()).max(6).optional(),
   })
   .strict();
 const storedFollowSchema = z.object({ variant: variantSchema, plan: planSchema }).strict();
 const providerFollowSchema = z.object({
-  variant: variantSchema.extend({ shortcut_code: sourceLines }),
+  variant: variantSchema.extend({ shortcut_code: sourceLines, terms: variantSchema.shape.terms.unwrap() }),
   plan: providerPlanSchema,
 }).strict().pipe(storedFollowSchema);
 export const followSchema = z.union([providerFollowSchema, storedFollowSchema]);
@@ -135,7 +141,8 @@ export async function variantDefects(
   if (!check.executable || !check.referenceOk)
     defects.push("reference_fails_its_own_cases");
   if (check.conflicts.length) defects.push("contradictory_expected_answer");
-  if (verifiedInputCount(check) < 3) defects.push("too_few_checked_cases");
+  if (!evidenceFloor(check).met) defects.push("too_few_checked_cases");
+  if (variant.terms?.some((t) => !t.consistent)) defects.push("misleading_term");
   if (verified.length) {
     const calls = caseCalls(plan, verified);
     const shortcut = await runPython({

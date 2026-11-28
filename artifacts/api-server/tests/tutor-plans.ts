@@ -70,6 +70,8 @@ const out = (over: Partial<TutorOutput>): TutorOutput => ({
   decision: "",
   decision_basis: "none",
   preference: "none",
+  claim_returned: "",
+  claim_intended: "",
   ...over,
 });
 

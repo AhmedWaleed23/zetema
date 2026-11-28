@@ -384,9 +384,18 @@ export function verifiedInputCount(check: PlanCheck) {
   return new Set(check.cases.filter((c) => c.status === "verified").map((c) => c.args.trim())).size;
 }
 
+// The floor for a confident right-or-wrong judgement: at least three distinct verified inputs whose
+// expected results are not all the same, so a function that ignores its input cannot pass.
+export function evidenceFloor(check: PlanCheck) {
+  const verified = check.cases.filter((c) => c.status === "verified");
+  const inputs = verifiedInputCount(check),
+    outputs = new Set(verified.map((c) => c.expected.replace(/\s+/g, ""))).size;
+  return { inputs, outputs, met: inputs >= 3 && outputs >= 2 };
+}
+
 export function hasUnusableChecks(row: PlanRow) {
   return row.status === "ready" && row.plan?.language === "python" && !!row.checks &&
-    (!row.checks.referenceOk || verifiedInputCount(row.checks) < 3);
+    (!row.checks.referenceOk || !evidenceFloor(row.checks).met);
 }
 
 export function planStalled(row: PlanRow) {
