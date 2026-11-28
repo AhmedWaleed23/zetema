@@ -51,15 +51,30 @@ function RunView({ run }: { run: TutorRun }) {
   );
 }
 
+// One short line saying where a reply came from, so a run result, prepared wording and model wording
+// are never mistaken for each other.
+function basisLabel(turn: TutorTurn) {
+  const reply = turn.reply!;
+  if (reply.basis === "executed") return "From running your code.";
+  if (reply.basis === "evidence") return "From running your code only.";
+  if (reply.basis === "model") return reply.kind === "assess" ? null : "Written by the tutor model; it can be wrong.";
+  if (reply.basis !== "prepared" || reply.notice) return null;
+  if (reply.kind === "steps") return "From the worked solution prepared for this problem.";
+  if (reply.kind === "predict") return "Prepared practice prompt. The inputs were chosen from real runs of your code; their results are held back until you predict.";
+  if (reply.kind === "answer" && reply.cases.length) return "Prepared reply, chosen by comparing your prediction with the real run shown here.";
+  return "Prepared practice prompt, not written for your exact wording.";
+}
+
 export function ReplyBody({ turn, onWhy }: { turn: TutorTurn; onWhy: (index: number) => void }) {
   const reply = turn.reply!;
   const a = reply.assessment;
+  const basis = basisLabel(turn);
   return (
     <div className="space-y-2 text-[0.95rem] leading-relaxed">
       {reply.basis === "prepared" && reply.notice ? (
         <details className="ws-prepared"><summary>Read the prepared {turn.action === "hint" ? "hint" : "explanation"}</summary><p className="whitespace-pre-wrap" data-testid="reply-text">{reply.text}</p></details>
       ) : reply.kind !== "run" && reply.kind !== "steps" && reply.text && <p className="whitespace-pre-wrap" data-testid="reply-text">{reply.text}</p>}
-      {reply.kind === "run" && <p className="text-sm text-muted-foreground">{reply.text}</p>}
+      {(reply.kind === "run" || (reply.kind === "steps" && reply.text.length > 30)) && <p className="text-sm text-muted-foreground" data-testid="reply-lead">{reply.text}</p>}
       {a && a.total > 0 && reply.cases.length > 0 ? (
         <details className="ws-evidence"><summary>Checked {a.total} inputs · {a.passed} matched</summary>{reply.cases.map((c) => <CaseView key={c.id} c={c} />)}</details>
       ) : reply.cases.map((c) => <CaseView key={c.id} c={c} />)}
@@ -83,6 +98,7 @@ export function ReplyBody({ turn, onWhy }: { turn: TutorTurn; onWhy: (index: num
         </ul>
       )}
       {reply.notice && <p className="flex gap-1.5 text-xs text-warn" data-testid="reply-notice"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />{reply.notice}</p>}
+      {basis && <p className="text-xs text-muted-foreground" data-testid="reply-basis">{basis}</p>}
       {reply.basis === "model" && reply.kind === "assess" && <p className="text-xs text-muted-foreground">The wording is the tutor model's and can be wrong; the run results above are from your code. Say so if you disagree.</p>}
     </div>
   );
