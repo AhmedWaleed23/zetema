@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
-import { runPython } from "../src/lib/tutor/runner";
+import { runPython, runnerAvailable } from "../src/lib/tutor/runner";
 
 // Real executions in the isolated Pyodide runner. Nothing here is scripted.
 async function main() {
+  // The host switch turns execution off before any child process exists.
+  process.env.EXPLAINIT_CODE_RUNNER = "off";
+  assert.equal(runnerAvailable(), false);
+  assert.equal((await runPython({ code: "x = 1\n" })).status, "unavailable");
+  delete process.env.EXPLAINIT_CODE_RUNNER;
+  assert.equal(runnerAvailable(), true);
   const prints = await runPython({
     code: "def count(xs):\n    c = 0\n    for x in xs:\n        if x % 2 == 0:\n            c += 1\n    print(c)\n",
     calls: [{ fn: "count", args: "([2, 4, 5, 8],)", expected: "3" }],
