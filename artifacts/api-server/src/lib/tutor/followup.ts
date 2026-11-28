@@ -97,6 +97,25 @@ function similarity(a: string, b: string) {
   return both / Math.max(1, Math.min(x.size, y.size));
 }
 
+// What the model is told when a proposal is rejected, so its one repair attempt can act on it.
+export const DEFECT_ADVICE: Record<string, string> = {
+  original_solution_still_works:
+    "The solution to the original problem passes every test case of your proposal, so the rule did not change. Change what is computed, not only the story.",
+  cosmetic_change: "The wording is too close to the original problem. Use a different setting and a different rule.",
+  shortcut_not_resisted: "The tempting shortcut passes every test case. Add an allowed input where it returns a wrong value.",
+  shortcut_fails_only_by_error: "The shortcut only fails by raising an error. It must return a wrong value on some allowed input.",
+  shortcut_not_runnable: "shortcut_code did not run. Give a complete Python function with the entry name.",
+  misleading_term: "A term you marked inconsistent is still used. Rename it so the word means what a reader expects.",
+  contradictory_expected_answer: "The reference or the independent check disagrees with an expected value. Recompute every expected value by hand.",
+  reference_fails_its_own_cases: "The reference fails its own cases. Trace it on each case before returning.",
+  too_few_checked_cases: "Too few cases were confirmed by both implementations, or all confirmed cases have the same expected result.",
+  names_the_decision: "The title or prompt names the reasoning being practised. Remove that wording.",
+  giveaway_title: "The title gives the idea away. Use a neutral title that names the task.",
+  gives_away_connection: "The prompt mentions a hint or an earlier problem. Remove it.",
+  needs_untaught_knowledge: "The proposal needs knowledge the original did not. Remove the new prerequisite.",
+  ambiguous_prompt: "The prompt leaves something open. State it so that ambiguity is null.",
+  schema: "The reply did not follow the required JSON format.",
+};
 export type Target = { name: string; description: string };
 // Returns the names of failed checks; an empty list means the variant may be shown.
 export async function variantDefects(

@@ -351,6 +351,23 @@ export function readPrediction(
   return sameValue(claimedIntended, actual) ? "requirement" : null;
 }
 
+// Reads the values a learner stated straight from their message when that can be done without
+// guessing: at most two values, each equal to what the code returned or what the task expects.
+export function statedValues(message: string, shown: CaseView) {
+  const actual = shown.returned ?? "",
+    expected = shown.expected ?? "";
+  const found =
+    message.match(
+      /\[[^\]\n]*\]|\([^()\n]*,[^()\n]*\)|"[^"\n]*"|'[^'\n]*'|\b(?:True|False|None)\b|(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])/g,
+    ) ?? [];
+  if (!actual || !expected || !found.length || found.length > 2) return null;
+  if (!found.every((v) => sameValue(v, actual) || sameValue(v, expected))) return null;
+  const agrees = /\b(?:that is|that's|which is|it is|it's|is) (?:the )?(?:right|correct)\b/i.test(message);
+  return { returned: found[0]!, intended: found[1] ?? (agrees ? found[0]! : "") };
+}
+export const REVEAL_ONLY =
+  "Here is what your code returned for those calls, next to what the task expects. Compare them with what you predicted.";
+
 export function branchReply(
   entry: LibraryEntry,
   branch: Branch,

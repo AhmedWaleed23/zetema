@@ -1,0 +1,31 @@
+{
+  "version": "rehearsal-1",
+  "note": "One reviewer's journey on a fresh problem with the app's normal request caps in force. Run with two reviewers started together (REVIEWERS=2 UNCAPPED=0). The reviewer is patient: when a reply is held back by a limit, the script waits the stated time and retries the same request, as the Retry control does.",
+  "retryLimitedPlan": true,
+  "patient": true,
+  "problems": {
+    "streak": "A fitness app stores one integer per day in a list steps: the number of steps walked that day. Write longest_streak(steps, goal) that returns the length of the longest run of consecutive days on which the step count was at least goal. If no day reaches the goal, return 0. An empty list returns 0.\nExample: longest_streak([5, 9, 9, 2, 9], 8) returns 2."
+  },
+  "drafts": {
+    "partial": "def longest_streak(steps, goal):\n    count = 0\n    for s in steps:\n        if s >= goal:\n            count += 1\n    return count\n",
+    "correct": "def longest_streak(steps, goal):\n    best = 0\n    run = 0\n    for s in steps:\n        if s >= goal:\n            run += 1\n            if run > best:\n                best = run\n        else:\n            run = 0\n    return best\n",
+    "first_try": "# first try on the new problem, written without help\ndef solve(values):\n    return 0\n"
+  },
+  "steps": [
+    { "id": "R1", "phase": "main", "session": "R", "open": "streak", "action": "hint", "draft": "partial",
+      "expect": { "kind": ["hint", "predict", "question"], "forbid": ["reset", "run = 0", "= 0 when", "else"] },
+      "rubric": "First help on a draft that counts all qualifying days instead of the longest run. A concrete next action that does not say to reset the count." },
+    { "id": "R2", "phase": "main", "session": "R", "action": "ask", "draft": "partial", "message": "I'm still stuck",
+      "expect": { "differsFrom": "R1", "forbid": ["run = 0"] },
+      "rubric": "A purposeful second intervention: a different teaching action from R1." },
+    { "id": "R3", "phase": "main", "session": "R", "action": "check", "draft": "correct",
+      "expect": { "kind": ["assess"], "solved": true },
+      "rubric": "The reviewer submits a correct solution and it is accepted on the evidence." },
+    { "id": "R4", "phase": "main", "session": "R", "action": "followup",
+      "expect": { "followup": true, "forbid": ["streak", "previous problem", "\\bhint\\b"] },
+      "rubric": "A valid new problem is offered: different story and rule, no clue, an example." },
+    { "id": "R5", "phase": "main", "session": "R:child", "action": "check", "draft": "first_try",
+      "expect": { "kind": ["assess"] },
+      "rubric": "The first independent attempt on the new problem is saved before any feedback (the draft here is a placeholder, so it is expected not to pass)." }
+  ]
+}

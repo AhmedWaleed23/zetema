@@ -47,13 +47,16 @@ import {
 import { excludesHint, planHints, requestsHint, reviewHint, type HintTactic } from "./hints";
 import {
   type Branch,
+  REVEAL_ONLY,
   SINGLE_PROBE,
   branchReply,
+  statedValues,
   libraryEntry,
   matchLibrary,
   readPrediction,
 } from "./library";
 import {
+  DEFECT_ADVICE,
   FOLLOW_PROMPT,
   followJsonSchema,
   followSchema,
@@ -1475,6 +1478,52 @@ async function modelAction(
         : "The tutor model is not configured on this server, so it cannot answer. Your work is saved, and you can still run your code.",
     };
   };
+  // A reply to the library's contrast is read against the real run. When the learner states the
+  // values plainly the app reads them itself; otherwise the model copies them out (below).
+  const probe = pending?.library ? libraryEntry(pending.library.entry) : null;
+  const answered = probe && action === "ask" && !hintRequested ? pending!.cases[pending!.cases.length - 1] : undefined;
+  const reading = (branch: Branch | null, claimed: string, usage?: unknown): Outcome => ({
+    status: "delivered",
+    kind: action,
+    reply: {
+      ...note(branch ? branchReply(probe!, branch, answered!, pending!.library!.anchor, claimed) : REVEAL_ONLY, "answer"),
+      cases: pending!.cases,
+      basis: "prepared",
+    },
+    evidence: {
+      basis: "evidence",
+      library: probe!.id,
+      libraryStep: branch ? "reading" : "reveal",
+      branch,
+      move: "review_prediction",
+      ...(usage ? { usage } : {}),
+    },
+    apply: (st, earlier) => {
+      addHelp(st, "feedback", turnId);
+      if (earlier || st.pending?.turnId !== pending!.turnId) return;
+      st.pending = null;
+      if (!branch) return;
+      st.diagnosis = {
+        entry: probe!.id,
+        status: branch === "recognized" ? "recognized" : "supported",
+        branch,
+        probed: true,
+        turnId,
+        revision: s.revision,
+        anchor: pending!.library!.anchor,
+        at: now(),
+      };
+    },
+  });
+  if (answered) {
+    const stated = statedValues(request.message ?? "", answered);
+    const branch = stated && readPrediction(answered, stated.returned, stated.intended);
+    if (stated && branch)
+      return {
+        diagnostics: { ...diagnostics, libraryStep: "reading", branch, readBy: "app" },
+        outcome: reading(branch, stated.returned),
+      };
+  }
   // With too little verified evidence no verdict is possible, so a check reports what ran and
   // spends no model request on a judgement that would have to be withheld.
   const partial =
@@ -1633,53 +1682,15 @@ async function modelAction(
     await finishInference(requestId, result);
     requestId = undefined;
     const out = valid.output;
-    const probe = pending?.library ? libraryEntry(pending.library.entry) : null;
-    const answered = pending?.cases[pending.cases.length - 1];
-    const branch =
-      probe && answered && action === "ask" && !hintRequested
-        ? readPrediction(answered, out.claim_returned, out.claim_intended)
-        : null;
-    if (probe && pending && answered && branch) {
-      diagnostics.libraryStep = "reading";
-      diagnostics.branch = branch;
-      return {
-        diagnostics,
-        outcome: {
-          status: "delivered",
-          kind: action,
-          reply: {
-            ...note(
-              branchReply(probe, branch, answered, pending.library!.anchor, out.claim_returned),
-              "answer",
-            ),
-            cases: pending.cases,
-            basis: "prepared",
-          },
-          evidence: {
-            basis: "evidence",
-            library: probe.id,
-            libraryStep: "reading",
-            branch,
-            move: "review_prediction",
-            usage: result.usage,
-          },
-          apply: (st, earlier) => {
-            addHelp(st, "feedback", turnId);
-            if (earlier || st.pending?.turnId !== pending.turnId) return;
-            st.pending = null;
-            st.diagnosis = {
-              entry: probe.id,
-              status: branch === "recognized" ? "recognized" : "supported",
-              branch,
-              probed: true,
-              turnId,
-              revision: s.revision,
-              anchor: pending.library!.anchor,
-              at: now(),
-            };
-          },
-        },
-      };
+    if (answered) {
+      const branch = readPrediction(answered, out.claim_returned, out.claim_intended);
+      // When the model treats the message as a prediction but no stated value could be read, only
+      // the real results are shown; its own wording about the bug is not.
+      if (branch || out.move === "review_prediction") {
+        diagnostics.libraryStep = branch ? "reading" : "reveal";
+        diagnostics.branch = branch;
+        return { diagnostics, outcome: reading(branch, out.claim_returned, result.usage) };
+      }
     }
     let hintTactic: HintTactic | undefined;
     if (out.move === "hint" && excludesHint(ctx.message))
@@ -1964,7 +1975,7 @@ export async function startFollowUp(owner: string, sessionId: string) {
             titles_already_used: children.map((c) =>
               upgrade(c).versions[0]!.text.slice(0, 80),
             ),
-            rejected_because: defects,
+            rejected_because: defects.map((d) => DEFECT_ADVICE[d] ?? d),
             previous_case_conflicts: failedExamples,
           },
           reviewModel(),

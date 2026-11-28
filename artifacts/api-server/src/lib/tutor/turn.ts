@@ -482,6 +482,8 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
     reasons.push("repeated_question");
 
   const cases: CaseView[] = [];
+  // The app reveals the pending cases itself when a prediction is reviewed.
+  if (out.move === "review_prediction") out.show_cases = [];
   const mayShow = out.move === "predict" || out.move === "assess";
   if (out.show_cases.length && (!mayShow || !plan || !ctx.check || !e))
     reasons.push("case_outside_scope");

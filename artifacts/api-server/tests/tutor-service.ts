@@ -1064,6 +1064,7 @@ async function library() {
   assert.match(entry.observations[0]!.text, /differed from what it returned/);
   assert.equal(entry.observations[0]!.turnId, reading.id);
 
+  assert.equal(calls.tutor, before, "plainly stated values are read without a model call");
   // Identical code, a learner who already sees the bug: confirmed in a sentence, no difficulty recorded.
   const sees = await learner();
   let t = await open(sees, "coldest");
@@ -1083,12 +1084,13 @@ async function library() {
   assert.match(last(u).reply!.text, /The task's answer for that input is 5/);
   assert.match(last(u).reply!.text, /which inputs does the task allow/);
 
-  // A prediction that does not state a value leaves the question open and falls back to the model's reply.
+  // A prediction that does not state a value leaves the question open; the results are shown without a reading.
   const vague = await learner();
   let v = await open(vague, "coldest");
   v = await act(vague, v, "hint", { draft: zero });
   v = await act(vague, v, "ask", { message: "I predict something small." });
-  assert.equal(last(v).reply!.basis, "model");
+  assert.match(last(v).reply!.text, /Here is what your code returned/, "only the real results are shown");
+  assert.equal(last(v).reply!.cases[1]!.returned, "0");
   assert.deepEqual(
     (await learningRecord(vague)).entries.find((e) => e.sessionId === v.id)!.observations.map((o) => o.kind),
     ["unconfirmed"],

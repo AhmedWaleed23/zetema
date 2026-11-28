@@ -129,6 +129,11 @@ export const providerPlanSchema = planSchema.extend({
   reference: sourceLines,
   oracle: sourceLines,
   steps: z.array(planSchema.shape.steps.element.extend({ code: sourceLines })).min(1).max(12),
+  // A decision id is only a private label; one written with capitals or underscores is normalised
+  // instead of costing the whole plan.
+  decisions: z.array(planSchema.shape.decisions.element.extend({
+    id: z.string().transform((id) => id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)),
+  })).min(1).max(6),
 }).pipe(planSchema);
 // JSON-object providers and older fixtures may still deliver valid source strings.
 export const planOutputSchema = z.union([providerPlanSchema, planSchema]);
