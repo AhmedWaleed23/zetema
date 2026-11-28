@@ -35,6 +35,19 @@ until docker exec "$NODE" curl -fs -b e2e_user=ready http://127.0.0.1:8080/api/s
   i=$((i + 1)); [ $i -gt 90 ] && { echo "the harness API did not start" >&2; exit 1; }; sleep 2
 done
 docker exec -w /workspace/artifacts/api-server "$NODE" sh -c 'cat "$1" >/tmp/rc-cases.json && pnpm exec esbuild tests/live/compare.ts --bundle --platform=node --format=cjs --external:pg-native --log-level=warning --outfile=generated-artifacts/live-compare.cjs' sh "/workspace/$CASES"
-docker exec "$@" -w /workspace/artifacts/api-server "$NODE" node generated-artifacts/live-compare.cjs /tmp/rc-cases.json /tmp/rc-out.json "$PROFILE" "$PHASES"
-docker cp "$NODE":/tmp/rc-out.json "$OUT" >/dev/null
-echo "wrote $OUT"
+# REVIEWERS=2 starts that many independent accounts at the same moment; each gets its own result file.
+N=${REVIEWERS:-1}
+if [ "$N" = 1 ]; then
+  docker exec "$@" -w /workspace/artifacts/api-server "$NODE" node generated-artifacts/live-compare.cjs /tmp/rc-cases.json /tmp/rc-out.json "$PROFILE" "$PHASES"
+  docker cp "$NODE":/tmp/rc-out.json "$OUT" >/dev/null
+  echo "wrote $OUT"
+else
+  for k in $(seq 1 "$N"); do
+    docker exec "$@" -w /workspace/artifacts/api-server "$NODE" node generated-artifacts/live-compare.cjs /tmp/rc-cases.json /tmp/rc-out-$k.json "$PROFILE$k" "$PHASES" &
+  done
+  wait
+  for k in $(seq 1 "$N"); do
+    docker cp "$NODE":/tmp/rc-out-$k.json "${OUT%.json}-$k.json" >/dev/null
+    echo "wrote ${OUT%.json}-$k.json"
+  done
+fi

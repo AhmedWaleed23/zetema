@@ -28,6 +28,10 @@ const phases = phaseList.split(",");
 const user = `rc${label.replace(/[^a-z0-9]/gi, "").slice(0, 12)}${randomUUID().slice(0, 8)}`;
 const owner = `e2e-${user}`;
 const SKIP = new Error("skip");
+const waitSeconds = (retryAfter: unknown, notice: unknown) => {
+  const stated = /^\d+$/.test(String(retryAfter ?? "")) ? Number(retryAfter) : Number(/about (\d+) seconds/.exec(String(notice ?? ""))?.[1]);
+  return stated > 0 && stated <= 120 ? stated : null;
+};
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function api(method: string, path: string, body?: unknown) {
@@ -141,6 +145,13 @@ async function main() {
           s = await waitForPlan(s.id);
           // What a learner does when the workspace says checks are limited: press "Try preparing again" once.
           const first = s.plan.status;
+          if (cases.patient && s.plan.status === "failed" && s.plan.retryable) {
+            const wait = waitSeconds(s.plan.retryAfter, s.plan.note) ?? 5;
+            entry.planWait = wait;
+            await pause((wait + 2) * 1000);
+            await api("POST", `/tutor/sessions/${s.id}/prepare`);
+            s = await waitForPlan(s.id);
+          }
           if (cases.retryLimitedPlan && s.plan.status === "limited" && s.plan.retryable) {
             await api("POST", `/tutor/sessions/${s.id}/prepare`);
             s = await waitForPlan(s.id);
@@ -156,8 +167,17 @@ async function main() {
           };
         }
         if (step.action === "followup") {
-          const child = await api("POST", `/tutor/sessions/${s.id}/follow-up`);
+          let child = await api("POST", `/tutor/sessions/${s.id}/follow-up`);
+          entry.waits = [];
+          while (cases.patient && child.kind !== "followup" && entry.waits.length < 2) {
+            const wait = waitSeconds(null, child.followUp.note);
+            if (!wait) break;
+            entry.waits.push(wait);
+            await pause((wait + 2) * 1000);
+            child = await api("POST", `/tutor/sessions/${s.id}/follow-up`);
+          }
           const ok = child.kind === "followup";
+          if (ok) sessions[`${step.session}:child`] = child;
           entry.status = ok ? "delivered" : "unavailable";
           entry.followup = ok
             ? {
@@ -200,14 +220,25 @@ async function main() {
             });
           }
           entry.message = message;
-          s = await api("POST", `/tutor/sessions/${s.id}/turns`, {
+          const body = {
             turnId: randomUUID(),
             revision: s.revision,
             draft: cases.drafts[step.draft] ?? "",
             action: step.action,
             message,
-          });
-          const t = s.turns[s.turns.length - 1];
+          };
+          s = await api("POST", `/tutor/sessions/${s.id}/turns`, body);
+          let t = s.turns[s.turns.length - 1];
+          // A patient reviewer waits out a stated limit and presses Retry on the same request.
+          entry.waits = [];
+          while (cases.patient && t.status === "retryable" && entry.waits.length < 3) {
+            const wait = waitSeconds(t.retryAfter, t.notice);
+            if (!wait) break;
+            entry.waits.push(wait);
+            await pause((wait + 2) * 1000);
+            s = await api("POST", `/tutor/sessions/${s.id}/turns`, body);
+            t = s.turns[s.turns.length - 1];
+          }
           entry.status = t.status;
           entry.notice = t.notice;
           entry.reply = t.reply && {
