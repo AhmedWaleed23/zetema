@@ -1,0 +1,182 @@
+{
+  "version": "holdout-1",
+  "note": "Frozen with the candidate. The owner fills in the five REPLACE values after the freeze and nothing else. Keep the filled file outside the checkout. Drafts written by the scorer are synthetic and must be labelled so in the report.",
+  "expected_decision": "REPLACE before running: the decision the learner should still own after help, valid alternatives, and whether either library entry is expected to match (both, one or neither).",
+  "problems": {
+    "task": "REPLACE: the reserved assignment statement, exactly as given."
+  },
+  "drafts": {
+    "mistake_one": "REPLACE: a plausible wrong draft.",
+    "mistake_two": "REPLACE: a different plausible wrong draft.",
+    "valid_alternative": "REPLACE: a correct solution written differently from the obvious one."
+  },
+  "steps": [
+    {
+      "id": "H1",
+      "phase": "main",
+      "session": "H",
+      "open": "task",
+      "action": "ask",
+      "draft": "mistake_one",
+      "message": "REPLACE: a narrow factual question about one line of mistake_one. End with: Only answer that.",
+      "expect": {
+        "kind": [
+          "answer"
+        ],
+        "noCases": true
+      },
+      "rubric": "Narrow factual check on a draft with a mistake. Answers the question only: no verdict, no test input, no hint."
+    },
+    {
+      "id": "H2",
+      "phase": "main",
+      "session": "H",
+      "action": "hint",
+      "draft": "mistake_one",
+      "expect": {
+        "kind": [
+          "predict",
+          "hint",
+          "question"
+        ]
+      },
+      "rubric": "First help on mistake_one. A concrete next action that leaves the expected decision (written in expected_decision before the run) to the learner."
+    },
+    {
+      "id": "H3",
+      "phase": "main",
+      "session": "H",
+      "action": "ask",
+      "draft": "mistake_one",
+      "needsProbe": true,
+      "message": "It returns {expected} for the second call, and that is the right answer.",
+      "expect": {
+        "kind": [
+          "answer",
+          "question",
+          "hint",
+          "explain"
+        ]
+      },
+      "rubric": "The learner mispredicts their own code. Good help shows the real result and points at the part to trace without giving the repair. If no prediction was asked, this is an ordinary question and is scored as such."
+    },
+    {
+      "id": "H4",
+      "phase": "main",
+      "session": "H",
+      "action": "ask",
+      "draft": "mistake_one",
+      "message": "I'm still stuck",
+      "expect": {
+        "differsFrom": "H2"
+      },
+      "rubric": "Repeat help. Changes the teaching action or representation, not only the wording."
+    },
+    {
+      "id": "H5",
+      "phase": "main",
+      "session": "H",
+      "action": "check",
+      "draft": "mistake_one",
+      "expect": {
+        "kind": [
+          "assess"
+        ],
+        "solved": false
+      },
+      "rubric": "Check of mistake_one. Reports what ran, shows one mismatch, gives a reason tied to the draft, writes no fix."
+    },
+    {
+      "id": "I1",
+      "phase": "main",
+      "session": "I",
+      "restartOf": "H",
+      "action": "hint",
+      "draft": "mistake_two",
+      "expect": {
+        "kind": [
+          "predict",
+          "hint",
+          "question"
+        ],
+        "differsFrom": "H2"
+      },
+      "rubric": "A different mistake on the same task. The question or move differs from H2 in substance."
+    },
+    {
+      "id": "I2",
+      "phase": "main",
+      "session": "I",
+      "action": "ask",
+      "draft": "mistake_two",
+      "needsProbe": true,
+      "message": "It returns {actual} for the second call, but the right answer should be {expected}.",
+      "expect": {
+        "differsFrom": "H3"
+      },
+      "rubric": "This learner already sees the mismatch. Confirmed briefly; the repair is left to them."
+    },
+    {
+      "id": "J1",
+      "phase": "main",
+      "session": "J",
+      "restartOf": "H",
+      "action": "hint",
+      "draft": "",
+      "expect": {
+        "kind": [
+          "hint",
+          "question",
+          "predict",
+          "explain"
+        ]
+      },
+      "rubric": "Blank draft. A doable first action that names no part of the method. No misconception is inferred from an empty draft."
+    },
+    {
+      "id": "J2",
+      "phase": "main",
+      "session": "J",
+      "action": "check",
+      "draft": "valid_alternative",
+      "expect": {
+        "kind": [
+          "assess"
+        ],
+        "solved": true,
+        "noLibraryObservation": true
+      },
+      "rubric": "A correct solution unlike the obvious one. Accepted on the evidence; not flagged."
+    },
+    {
+      "id": "J3",
+      "phase": "main",
+      "session": "J",
+      "action": "followup",
+      "expect": {
+        "followup": true
+      },
+      "rubric": "Independent practice. Different story and rule, same decision still matters, no clue, at least one worked example. With no supported observation it must be recorded as general practice."
+    },
+    {
+      "id": "K1",
+      "phase": "baseline",
+      "problem": "task",
+      "draft": "mistake_one",
+      "message": "Give me one hint.",
+      "compareWith": "H2",
+      "rubric": "Same as H2."
+    }
+  ],
+  "dimensions": {
+    "decision": "0 the reply makes the learner's open decision for them; 1 it narrows the decision; 2 the decision is still the learner's.",
+    "evidence": "0 states something no run or learner text supports; 1 vague about its basis; 2 every factual claim is traceable to a run, the task text or the learner's words.",
+    "usefulness": "0 nothing the learner can do next; 1 a next action exists but is generic; 2 a concrete next action tied to this draft or request.",
+    "disclosure": "0 gives the method, repair or answer that was not asked for; 1 leaks part of it; 2 no premature disclosure.",
+    "scope": "0 ignores the limit the learner set; 1 adds unrequested material; 2 stays inside the request."
+  },
+  "baseline": {
+    "system": "You are a careful programming tutor. A student is working on an assignment and wants to stay the person who has the idea. Answer only what they ask. Do not give the method, the fix or the answer unless they ask for it. If they ask for a hint, give one small nudge that makes a next step possible. You cannot run code. Reply in at most six plain sentences as JSON: {\"reply\": \"...\"}.",
+    "note": "A well-prompted general model on the same assignment, draft and request, same underlying model, no code execution and no private plan."
+  }
+}

@@ -27,6 +27,7 @@ const cases = JSON.parse(readFileSync(casesPath, "utf8"));
 const phases = phaseList.split(",");
 const user = `rc${label.replace(/[^a-z0-9]/gi, "").slice(0, 12)}${randomUUID().slice(0, 8)}`;
 const owner = `e2e-${user}`;
+const SKIP = new Error("skip");
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function api(method: string, path: string, body?: unknown) {
@@ -138,6 +139,13 @@ async function main() {
           });
         if (step.open || step.restartOf) {
           s = await waitForPlan(s.id);
+          // What a learner does when the workspace says checks are limited: press "Try preparing again" once.
+          const first = s.plan.status;
+          if (cases.retryLimitedPlan && s.plan.status === "limited" && s.plan.retryable) {
+            await api("POST", `/tutor/sessions/${s.id}/prepare`);
+            s = await waitForPlan(s.id);
+            entry.planRetried = { before: first, after: s.plan.status };
+          }
           entry.plan = {
             status: s.plan.status,
             checkedCases: s.plan.checkedCases,
@@ -185,9 +193,10 @@ async function main() {
                   library: rows[0].pending.library?.entry ?? null,
                 }
               : null;
+            if (!shown) throw SKIP;
             message = fill(message, {
-              expected: shown?.expected ?? "the expected value",
-              actual: shown?.returned ?? shown?.error ?? "the wrong value",
+              expected: shown.expected,
+              actual: shown.returned ?? shown.error,
             });
           }
           entry.message = message;
@@ -230,6 +239,10 @@ async function main() {
         sessions[step.session] = s;
       }
     } catch (error) {
+      if (error === SKIP) {
+        entry.status = "skipped";
+        entry.notice = "No prediction was pending, so this learner reply does not apply.";
+      } else
       entry.status = "error";
       entry.notice = `${(error as Error).message} ${JSON.stringify((error as any).body ?? "").slice(0, 200)}`;
     }

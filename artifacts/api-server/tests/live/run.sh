@@ -4,12 +4,13 @@
 #   artifacts/api-server/tests/live/run.sh <free|gemini|fixture> <env-file or -> <phases> <out.json> [cases.json]
 # The env file holds OPENROUTER_API_KEY for that profile only and stays outside the checkout.
 # LIBRARY=off switches the diagnosis library off; UNCAPPED=0 keeps the app's normal request caps.
+# RUN=<name> uses a separate, empty database for that run (isolated accounts and plans).
 # The paid profile needs PAID_MAX_REQUESTS and PAID_MAX_USD from the owner's written authorization.
 set -eu
 PROFILE=$1 ENVFILE=$2 PHASES=$3 OUT=$4
 CASES=${5:-artifacts/api-server/tests/live/cases.json}
 NODE=${NODE_CONTAINER:-explainit-node} PG=${PG_CONTAINER:-explainit-pg}
-DB=explainit_live_$PROFILE
+DB=explainit_live_${RUN:-$PROFILE}
 set -- -e NODE_ENV=development -e HARNESS_HOST=127.0.0.1 -e DATABASE_URL=postgres://postgres:dev@$PG:5432/$DB \
   -e EXPLAINIT_DIAGNOSIS_LIBRARY=${LIBRARY:-on} -e LOG_LEVEL=${LOG_LEVEL:-info}
 [ "${UNCAPPED:-1}" = 1 ] && set -- "$@" -e EXPLAINIT_LOCAL_UNCAPPED_INFERENCE=1

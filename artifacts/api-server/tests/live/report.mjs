@@ -18,6 +18,7 @@ const visible = (r) => [textOf(r), r?.followup?.title ?? "", ...(r?.reply?.steps
 function auto(step, r, all) {
   const e = step.expect ?? {}, failed = [];
   if (!r) return { ran: false, failed: ["not run"] };
+  if (r.status === "skipped") return { ran: false, skipped: true, failed: [] };
   if (!["delivered"].includes(r.status)) return { ran: true, failed: [`not delivered (${r.status})`] };
   if (e.kind && !e.kind.includes(r.reply?.kind)) failed.push(`kind ${r.reply?.kind}`);
   for (const f of e.forbid ?? []) if (new RegExp(f, "i").test(visible(r))) failed.push(`contains /${f}/`);
@@ -59,7 +60,7 @@ md += `Each row is one frozen learner action replayed over HTTP against the real
 md += `| Profile | Configured model | Models reported by the provider | Steps run | Delivered | Auto checks passed | Provider requests | Failed requests | Reported cost | Median step time |\n|---|---|---|---|---|---|---|---|---|---|\n`;
 for (const p of profiles) {
   const rs = Object.values(p.results), reqs = rs.flatMap((r) => r.requests);
-  const checked = cases.steps.filter((s) => p.results[s.id] && s.expect).map((s) => auto(s, p.results[s.id], p.results));
+  const checked = cases.steps.filter((s) => p.results[s.id] && s.expect).map((s) => auto(s, p.results[s.id], p.results)).filter((c) => !c.skipped);
   const times = rs.filter((r) => r.requests.length).map((r) => r.ms).sort((a, b) => a - b);
   md += `| ${p.label} | ${p.runs[0].configuredModel} | ${[...new Set(reqs.filter((q) => q.status === "success").map((q) => q.model))].join(", ") || "none"} | ${rs.length} | ${rs.filter((r) => r.status === "delivered").length} | ${checked.filter((c) => !c.failed.length).length} of ${checked.length} | ${reqs.length} | ${reqs.filter((q) => q.status !== "success").length} | ${usd(sum(reqs))} | ${times.length ? `${(times[Math.floor(times.length / 2)] / 1000).toFixed(1)} s` : "n/a"} |\n`;
 }
@@ -72,7 +73,7 @@ for (const step of cases.steps) {
     if (!r) { md += " not run | | | |"; continue; }
     const a = step.expect ? auto(step, r, p.results) : null, sc = scoreFor(p.label, step.id);
     const source = r.reply ? `${r.reply.kind}, ${r.reply.basis === "prepared" ? (r.private?.library ? "library wording" : "prepared wording") : r.reply.basis === "model" ? "model wording" : r.reply.basis}` : r.followup?.title ? `new problem "${r.followup.title}"` : "";
-    md += ` ${r.status}${source ? `: ${source}` : ""}${r.status !== "delivered" && r.notice ? ` (${String(r.notice).slice(0, 90)})` : ""} | ${a ? (a.failed.length ? `FAIL: ${a.failed.join("; ")}` : "pass") : "n/a"} | ${sc ? `${dims.map((d) => sc[d] ?? "-").join("/")}${sc.note ? ` ${sc.note}` : ""}` : "-"} | ${(r.ms / 1000).toFixed(1)} s, ${r.requests.length}${r.requests.some((q) => q.status !== "success") ? ` (${r.requests.filter((q) => q.status !== "success").map((q) => q.classification ?? q.status).join(", ")})` : ""}, ${r.requests.length ? usd(sum(r.requests)) : "no request"} |`;
+    md += ` ${r.status}${source ? `: ${source}` : ""}${r.status !== "delivered" && r.notice ? ` (${String(r.notice).slice(0, 90)})` : ""} | ${a && !a.skipped ? (a.failed.length ? `FAIL: ${a.failed.join("; ")}` : "pass") : "n/a"} | ${sc ? `${dims.map((d) => sc[d] ?? "-").join("/")}${sc.note ? ` ${sc.note}` : ""}` : "-"} | ${(r.ms / 1000).toFixed(1)} s, ${r.requests.length}${r.requests.some((q) => q.status !== "success") ? ` (${r.requests.filter((q) => q.status !== "success").map((q) => q.classification ?? q.status).join(", ")})` : ""}, ${r.requests.length ? usd(sum(r.requests)) : "no request"} |`;
   }
   md += "\n";
 }

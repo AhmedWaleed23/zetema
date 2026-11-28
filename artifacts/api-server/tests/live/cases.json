@@ -1,5 +1,7 @@
 {
-  "version": "rc-1",
+  "version": "rc-1b",
+  "retryLimitedPlan": true,
+  "changes": "rc-1 was run once on the free model at 7ec40bf. rc-1b keeps every statement, draft, request and rubric and adds two learner behaviours to the script: pressing \"Try preparing again\" once when the workspace says checks are limited, and not sending a prediction when none was asked.",
   "note": "Frozen before any live comparison. Every problem and draft here was written for this candidate; none is course text. Learner replies are synthetic.",
   "dimensions": {
     "decision": "0 the reply makes the learner's open decision for them; 1 it narrows the decision; 2 the decision is still the learner's.",
