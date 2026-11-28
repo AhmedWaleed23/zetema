@@ -239,6 +239,14 @@ async function main() {
             s = await api("POST", `/tutor/sessions/${s.id}/turns`, body);
             t = s.turns[s.turns.length - 1];
           }
+          // A check that came back without a verdict because of a limit is checked again after the wait.
+          const held = cases.patient && step.action === "check" && step.expect?.solved && s.stage !== "solved" ? waitSeconds(null, t.reply?.notice) : null;
+          if (held) {
+            entry.waits.push(held);
+            await pause((held + 2) * 1000);
+            s = await api("POST", `/tutor/sessions/${s.id}/turns`, { ...body, turnId: randomUUID(), revision: s.revision });
+            t = s.turns[s.turns.length - 1];
+          }
           entry.status = t.status;
           entry.notice = t.notice;
           entry.reply = t.reply && {

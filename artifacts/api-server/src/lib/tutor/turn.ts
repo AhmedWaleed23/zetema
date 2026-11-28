@@ -482,9 +482,10 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
     reasons.push("repeated_question");
 
   const cases: CaseView[] = [];
-  // The app reveals the pending cases itself when a prediction is reviewed.
-  if (out.move === "review_prediction") out.show_cases = [];
   const mayShow = out.move === "predict" || out.move === "assess";
+  // Only a prediction or an assessment can show a test input. For any other move the ids are
+  // dropped, so nothing is shown and the reply itself is kept.
+  if (!mayShow) out.show_cases = [];
   if (out.show_cases.length && (!mayShow || !plan || !ctx.check || !e))
     reasons.push("case_outside_scope");
   else

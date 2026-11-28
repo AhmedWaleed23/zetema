@@ -329,17 +329,17 @@ async function main() {
       slowOk.assessment.constraints === "not_met" &&
       slowOk.assessment.constraintsBasis === "measured",
   );
-  assert.deepEqual(
-    reasons(
-      out({
-        move: "answer",
-        text: "Yes, that line is valid Python.",
-        show_cases: ["c5"],
-      }),
-      ctx(mid, boundary.drafts.midpoint!, { action: "ask" }),
-    ),
-    ["case_outside_scope"],
-    "a syntax answer cannot carry a counterexample",
+  const syntaxOnly = validateTutor(
+    out({
+      move: "answer",
+      text: "Yes, that line is valid Python.",
+      show_cases: ["c5"],
+    }),
+    ctx(mid, boundary.drafts.midpoint!, { action: "ask" }),
+  );
+  assert.ok(
+    syntaxOnly.ok && syntaxOnly.cases.length === 0,
+    "a syntax answer cannot carry a counterexample: the case is dropped and the answer kept",
   );
   assert.deepEqual(
     reasons(
