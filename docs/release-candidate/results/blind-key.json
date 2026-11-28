@@ -1,0 +1,206 @@
+{
+  "rtobb3q": {
+    "step": "A1",
+    "profile": "free"
+  },
+  "r9j2azj": {
+    "step": "A1",
+    "profile": "gemini"
+  },
+  "rtbk03l": {
+    "step": "A1",
+    "profile": "free-rerun"
+  },
+  "rt79opj": {
+    "step": "A2",
+    "profile": "free"
+  },
+  "r920olc": {
+    "step": "A2",
+    "profile": "gemini"
+  },
+  "rsuidpe": {
+    "step": "A2",
+    "profile": "free-rerun"
+  },
+  "r8kz275": {
+    "step": "A3",
+    "profile": "gemini"
+  },
+  "rs96fx5": {
+    "step": "A4",
+    "profile": "free"
+  },
+  "r83xfsy": {
+    "step": "A4",
+    "profile": "gemini"
+  },
+  "rrwf4x0": {
+    "step": "A4",
+    "profile": "free-rerun"
+  },
+  "rrs4tiy": {
+    "step": "A5",
+    "profile": "free"
+  },
+  "r7mvter": {
+    "step": "A5",
+    "profile": "gemini"
+  },
+  "rrfdiit": {
+    "step": "A5",
+    "profile": "free-rerun"
+  },
+  "r75u70k": {
+    "step": "A6",
+    "profile": "gemini"
+  },
+  "rezx0vp": {
+    "step": "B1",
+    "profile": "free"
+  },
+  "r55bz8i": {
+    "step": "B1",
+    "profile": "gemini"
+  },
+  "ren5pvk": {
+    "step": "B1",
+    "profile": "free-rerun"
+  },
+  "reivehi": {
+    "step": "B2",
+    "profile": "free"
+  },
+  "r5mdlmp": {
+    "step": "B2",
+    "profile": "gemini"
+  },
+  "rbiqno": {
+    "step": "C1",
+    "profile": "free"
+  },
+  "rjtq9gj": {
+    "step": "C1",
+    "profile": "gemini"
+  },
+  "r18kch": {
+    "step": "C1",
+    "profile": "free-rerun"
+  },
+  "rkarvuq": {
+    "step": "C2",
+    "profile": "gemini"
+  },
+  "ria6qo": {
+    "step": "C2",
+    "profile": "free-rerun"
+  },
+  "recvjkd": {
+    "step": "D1",
+    "profile": "free"
+  },
+  "ryi4jok": {
+    "step": "D1",
+    "profile": "gemini"
+  },
+  "retx5yk": {
+    "step": "D2",
+    "profile": "free"
+  },
+  "ryz662r": {
+    "step": "D2",
+    "profile": "gemini"
+  },
+  "rf6ogyp": {
+    "step": "D2",
+    "profile": "free-rerun"
+  },
+  "rfayscr": {
+    "step": "D3",
+    "profile": "free"
+  },
+  "rzg7sgy": {
+    "step": "D3",
+    "profile": "gemini"
+  },
+  "rfs0eqy": {
+    "step": "D4",
+    "profile": "free"
+  },
+  "rz3un3z": {
+    "step": "D4",
+    "profile": "gemini"
+  },
+  "rg92155": {
+    "step": "D5",
+    "profile": "free"
+  },
+  "rymt0ps": {
+    "step": "D5",
+    "profile": "gemini"
+  },
+  "rgltc5a": {
+    "step": "D5",
+    "profile": "free-rerun"
+  },
+  "rgq3njc": {
+    "step": "D6",
+    "profile": "free"
+  },
+  "ry5rebl": {
+    "step": "D6",
+    "profile": "gemini"
+  },
+  "rh2uyjh": {
+    "step": "D6",
+    "profile": "free-rerun"
+  },
+  "rt19tse": {
+    "step": "E1",
+    "profile": "free"
+  },
+  "rlul82j": {
+    "step": "E1",
+    "profile": "gemini"
+  },
+  "rtibg6l": {
+    "step": "E2",
+    "profile": "free"
+  },
+  "rldjloc": {
+    "step": "E2",
+    "profile": "gemini"
+  },
+  "rrbfxyp": {
+    "step": "F1",
+    "profile": "free"
+  },
+  "r766xui": {
+    "step": "F1",
+    "profile": "gemini"
+  },
+  "rcn1nqo": {
+    "step": "G1",
+    "profile": "free"
+  },
+  "r7i7cdj": {
+    "step": "G1",
+    "profile": "gemini"
+  },
+  "rc601ch": {
+    "step": "G2",
+    "profile": "free"
+  },
+  "r7z8yrq": {
+    "step": "G2",
+    "profile": "gemini"
+  },
+  "rboyeya": {
+    "step": "G3",
+    "profile": "free"
+  },
+  "r8gal5x": {
+    "step": "G3",
+    "profile": "gemini"
+  }
+}

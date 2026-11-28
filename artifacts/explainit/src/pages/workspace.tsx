@@ -1320,7 +1320,13 @@ function PlanStatus({
   clarifying: boolean;
 }) {
   const { plan } = session;
-  if (plan.status === "ready" && !plan.note) return null;
+  if (plan.status === "ready" && !plan.note)
+    return plan.language === "python" && plan.checkedCases > 0 ? (
+      <p className="ws-note mt-2" data-testid="plan-evidence">
+        Checks for this problem use {plan.checkedCases} test inputs whose
+        expected results were confirmed by running two separate solutions.
+      </p>
+    ) : null;
   if (plan.status === "preparing")
     return (
       <p role="status" className="ws-note mt-2" data-testid="plan-preparing">
@@ -1477,7 +1483,11 @@ function TurnItem({
     turn.fromEarlierDraft;
   return (
     <li
-      className="space-y-2"
+      className="space-y-2 scroll-mt-24"
+      id={`turn-${turn.id}`}
+      ref={(el) => {
+        if (el && window.location.hash === `#turn-${turn.id}`) el.scrollIntoView();
+      }}
       data-testid={`turn-${turn.action}`}
       data-status={turn.status}
     >

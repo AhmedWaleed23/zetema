@@ -702,6 +702,26 @@ export interface RecordDisputeInput {
   note: string;
 }
 
+export type LearningRecordEntryObservationsItemKind = typeof LearningRecordEntryObservationsItemKind[keyof typeof LearningRecordEntryObservationsItemKind];
+
+
+export const LearningRecordEntryObservationsItemKind = {
+  unconfirmed: 'unconfirmed',
+  observed: 'observed',
+  recognized: 'recognized',
+  general: 'general',
+  alternative: 'alternative',
+  unaided: 'unaided',
+  disputed: 'disputed',
+} as const;
+
+export type LearningRecordEntryObservationsItem = {
+  kind: LearningRecordEntryObservationsItemKind;
+  text: string;
+  /** @nullable */
+  turnId: string | null;
+};
+
 export type LearningRecordEntryKind = typeof LearningRecordEntryKind[keyof typeof LearningRecordEntryKind];
 
 
@@ -726,6 +746,7 @@ export type LearningRecordEntryFirstAttempt = {
 } | null;
 
 export interface LearningRecordEntry {
+  observations: LearningRecordEntryObservationsItem[];
   sessionId: string;
   kind: LearningRecordEntryKind;
   task: string;

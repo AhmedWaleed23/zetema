@@ -6,9 +6,18 @@ export class AppError extends Error {
   constructor(public status: number, message: string, public classification = "unknown", public diagnostics: Record<string, unknown> = {}) { super(message); }
 }
 export function reviewModel() { return process.env.OPENROUTER_MODEL || "openrouter/free"; }
+const isFree = (model: string) => model === "openrouter/free" || model.endsWith(":free");
+// Paid inference stays off unless the host opts in, allowlists the model and sets both ceilings.
+// The ceilings are enforced where requests are reserved (inference-budget.ts).
+export function paidRoute(model = reviewModel()) {
+  const maxRequests = Number(process.env.EXPLAINIT_PAID_MAX_REQUESTS), maxUsd = Number(process.env.EXPLAINIT_PAID_MAX_USD);
+  const allowed = (process.env.EXPLAINIT_PAID_MODELS ?? "").split(",").map(id => id.trim());
+  if (process.env.EXPLAINIT_PAID_INFERENCE !== "1" || isFree(model) || !allowed.includes(model) || !(maxRequests > 0) || !(maxUsd > 0)) return null;
+  return { maxRequests, maxUsd };
+}
 export function aiAvailable() {
   const model = reviewModel();
-  return !!process.env.OPENROUTER_API_KEY && (model === "openrouter/free" || model.endsWith(":free"));
+  return !!process.env.OPENROUTER_API_KEY && (isFree(model) || !!paidRoute(model));
 }
 export async function boundedJson(response: Response, limit = 150_000): Promise<any> {
   const reader = response.body?.getReader();
@@ -25,30 +34,40 @@ export async function boundedJson(response: Response, limit = 150_000): Promise<
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 const models = new Map<string, { entry: any; at: number }>();
-export async function checkFreeModel(model: string, vision = false) {
+export async function checkModel(model: string, vision = false) {
+  const paid = !!paidRoute(model);
+  if (!isFree(model) && !paid) throw new AppError(503, "Paid inference is disabled.", "model_capability");
   const cached = models.get(model);
   if (cached && Date.now() - cached.at < 3_600_000) {
     if (vision && !cached.entry.architecture?.input_modalities?.includes("image")) throw new AppError(503, "Configured free model does not support images.", "model_capability");
     return cached.entry;
   }
-  if (model !== "openrouter/free" && !model.endsWith(":free")) throw new AppError(503, "Paid inference is disabled.", "model_capability");
   // Check the current catalog instead of assuming the configured model exists or is free.
   const response = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw new AppError(503, "Could not verify free model availability.");
   const catalog = await boundedJson(response, 6_000_000);
   const entry = catalog.data?.find((item: any) => item.id === model);
-  if (!entry || Number(entry.pricing?.prompt) !== 0 || Number(entry.pricing?.completion) !== 0 ||
-    Object.values(entry.pricing ?? {}).some(price => Number(price) !== 0)) {
+  if (!entry || (!paid && (Number(entry.pricing?.prompt) !== 0 || Number(entry.pricing?.completion) !== 0 ||
+    Object.values(entry.pricing ?? {}).some(price => Number(price) !== 0)))) {
     throw new AppError(503, "Configured model is unavailable or is not verified free. Paid inference is disabled.");
   }
   if (!entry.supported_parameters?.includes("response_format") ||
     (vision && !entry.architecture?.input_modalities?.includes("image"))) {
-    throw new AppError(503, "Configured free model lacks the required structured output or image capability.", "model_capability");
+    throw new AppError(503, "Configured model lacks the required structured output or image capability.", "model_capability");
   }
   models.set(model, { entry, at: Date.now() });
   return entry;
 }
 let quotaBlockedUntil = 0;
+// Gemini rejects the plan schema's size and range limits as too complex (HTTP 400). The paid route
+// sends the same shape without them; every reply is still validated here against the full schema.
+const BOUNDS = ["$schema", "pattern", "maxLength", "minLength", "maxItems", "minItems", "minimum", "maximum"];
+function withoutBounds(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutBounds);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !BOUNDS.includes(key)).map(([key, inner]) => [key, withoutBounds(inner)]));
+}
+const perMillion = (perToken: unknown) => Number((Number(perToken) * 1e6).toPrecision(12));
 export function classifyProvider(status: number, body: any) {
   const message = String(body?.error?.message ?? "");
   const meta = body?.error?.metadata ?? {};
@@ -61,15 +80,17 @@ export function classifyProvider(status: number, body: any) {
 }
 async function rawRequestStructured(prompt: string, data: unknown, model = reviewModel(), image?: Buffer, schema?: object, maxTokens = 5000) {
   if (!process.env.OPENROUTER_API_KEY) throw new AppError(503, "Live AI unavailable: no provider key. Paid AI is disabled.", "configuration");
-  if (Date.now() < quotaBlockedUntil) throw new AppError(503, "Confirmed daily free quota exhausted. No retry or alternate model was used.", "daily_free_quota");
-  const entry = await checkFreeModel(model, !!image);
+  const paid = !!paidRoute(model);
+  if (!paid && Date.now() < quotaBlockedUntil) throw new AppError(503, "Confirmed daily free quota exhausted. No retry or alternate model was used.", "daily_free_quota");
+  const entry = await checkModel(model, !!image);
   // A read-only preflight prevents spending attempts against confirmed account-wide exhaustion.
   const keyResponse = await fetch("https://openrouter.ai/api/v1/key", {
     headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` }, signal: AbortSignal.timeout(10000),
   });
   if (keyResponse.ok) {
     const key = await boundedJson(keyResponse);
-    if (key.data?.free_model_daily_requests?.remaining === 0) {
+    // The free-model daily quota says nothing about a paid route.
+    if (!paid && key.data?.free_model_daily_requests?.remaining === 0) {
       quotaBlockedUntil = Date.now() + 60_000;
       throw new AppError(503, "Confirmed daily free quota exhausted. No inference request or fallback was made.", "daily_free_quota");
     }
@@ -90,10 +111,12 @@ async function rawRequestStructured(prompt: string, data: unknown, model = revie
       model,
       max_tokens: maxTokens,
       temperature: 0,
-      // Strict price ceiling on every provider route; no model fallback list.
-      provider: { max_price: { prompt: 0, completion: 0 }, allow_fallbacks: false, require_parameters:true },
+      // Strict price ceiling on every provider route; no model fallback list. A paid route may not
+      // cost more per token than the catalog price that was checked.
+      provider: { max_price: paid ? { prompt: perMillion(entry.pricing.prompt), completion: perMillion(entry.pricing.completion) }
+        : { prompt: 0, completion: 0 }, allow_fallbacks: false, require_parameters:true },
       response_format: schema && entry.supported_parameters.includes("structured_outputs")
-        ? {type:"json_schema",json_schema:{name:"assessment",strict:true,schema}} : { type: "json_object" },
+        ? {type:"json_schema",json_schema:{name:"assessment",strict:true,schema:paid ? withoutBounds(schema) : schema}} : { type: "json_object" },
       ...(entry.supported_parameters.includes("reasoning") ? { reasoning: { enabled: false } } : {}),
       messages: [
         { role: "system", content: prompt },

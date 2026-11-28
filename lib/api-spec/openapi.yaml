@@ -795,8 +795,17 @@ components:
         note: { type: string, minLength: 3, maxLength: 500 }
     LearningRecordEntry:
       type: object
-      required: [sessionId, kind, task, attempt, startedAt, updatedAt, status, help, firstAttempt, observation, notes, withheld, disputed, attempts]
+      required: [sessionId, kind, task, attempt, startedAt, updatedAt, status, help, firstAttempt, observation, observations, notes, withheld, disputed, attempts]
       properties:
+        observations:
+          type: array
+          items:
+            type: object
+            required: [kind, text, turnId]
+            properties:
+              kind: { type: string, enum: [unconfirmed, observed, recognized, general, alternative, unaided, disputed] }
+              text: { type: string }
+              turnId: { type: [string, "null"] }
         sessionId: { type: string }
         kind: { type: string, enum: [original, followup] }
         task: { type: string }

@@ -5,10 +5,11 @@ import {
   type Plan,
   type PlanCheck,
   caseCalls,
-  verifiedInputCount,
+  evidenceFloor,
   checkPlan,
   planSchema,
   PLAN_CODE_FORMAT,
+  cap,
   providerPlanSchema,
   sourceLines,
   SCALE_STEP_LIMIT,
@@ -23,11 +24,13 @@ Requirements:
 - State everything needed to solve it: inputs, outputs, constraints and at least one worked example of input and output.
 - The title and prompt must not name the method, the decision, the earlier problem or the student's earlier mistake, and must not contain a hint.
 - Do not require knowledge the original assignment did not need.
-- There must be a tempting shortcut that skips the target decision and gets some allowed input wrong.
+- There must be a tempting shortcut that skips the target decision and returns a wrong value (not an error) for some allowed input.
+- A word in the title or story must mean what a reader would expect it to mean. Do not name a quantity after something it is not.
+- When transfer_spec is present, follow it: keep is the reasoning to preserve, vary says how the setting must differ, shortcut is the tempting wrong approach to resist, and avoid lists wording that would give the idea away.
 
 ${PLAN_CODE_FORMAT}
 Return JSON only with two fields.
-variant: title; prompt (the complete problem as the student will read it); same (privately, what reasoning stayed the same); changed (privately, what is different); shortcut (the tempting wrong approach in words); shortcut_code (a Python function with the same name as the plan's entry that implements that shortcut); new_prerequisites (anything the student must know that the original did not need; empty if nothing).
+variant: title; prompt (the complete problem as the student will read it); same (privately, what reasoning stayed the same); changed (privately, what is different); shortcut (the tempting wrong approach in words); shortcut_code (a Python function with the same name as the plan's entry that implements that shortcut); new_prerequisites (anything the student must know that the original did not need; empty if nothing); terms (for the title and each story word that names a quantity or condition, at most 6: term, used_as is what it means in this problem, usual_meaning is what a reader would normally take it to mean, consistent is false when the two differ; rename anything inconsistent before returning).
 plan: a complete private teaching plan for the new problem, in exactly the format of a problem plan (title, language, stated_language, summary, constraints, ambiguity, entry, reference, oracle, alternatives, cases, compare, scaling, concept, footholds, steps, decisions). For each Python test case, args is a tuple literal of positional arguments, including a trailing comma for one argument, and expected is a Python literal as a string (such as "4"). Include at least six varied cases with independently calculated results. The oracle must define the same named function as the reference. The plan title must equal the variant title. Include a case the shortcut gets wrong. ambiguity must be null.`;
 
 export const variantSchema = z
@@ -39,11 +42,21 @@ export const variantSchema = z
     shortcut: z.string().max(600),
     shortcut_code: z.string().max(3000),
     new_prerequisites: z.array(z.string().max(200)).max(5),
+    terms: z.array(z.object({
+      term: z.string().max(80),
+      used_as: z.string().max(200),
+      usual_meaning: z.string().max(200),
+      consistent: z.boolean(),
+    }).strict()).max(6).optional(),
   })
   .strict();
 const storedFollowSchema = z.object({ variant: variantSchema, plan: planSchema }).strict();
 const providerFollowSchema = z.object({
-  variant: variantSchema.extend({ shortcut_code: sourceLines }),
+  variant: variantSchema.extend({
+    shortcut_code: sourceLines,
+    terms: cap(variantSchema.shape.terms.unwrap(), 6),
+    new_prerequisites: cap(variantSchema.shape.new_prerequisites, 5),
+  }),
   plan: providerPlanSchema,
 }).strict().pipe(storedFollowSchema);
 export const followSchema = z.union([providerFollowSchema, storedFollowSchema]);
@@ -89,6 +102,25 @@ function similarity(a: string, b: string) {
   return both / Math.max(1, Math.min(x.size, y.size));
 }
 
+// What the model is told when a proposal is rejected, so its one repair attempt can act on it.
+export const DEFECT_ADVICE: Record<string, string> = {
+  original_solution_still_works:
+    "The solution to the original problem passes every test case of your proposal, so the rule did not change. Change what is computed, not only the story.",
+  cosmetic_change: "The wording is too close to the original problem. Use a different setting and a different rule.",
+  shortcut_not_resisted: "The tempting shortcut passes every test case. Add an allowed input where it returns a wrong value.",
+  shortcut_fails_only_by_error: "The shortcut only fails by raising an error. It must return a wrong value on some allowed input.",
+  shortcut_not_runnable: "shortcut_code did not run. Give a complete Python function with the entry name.",
+  misleading_term: "A term you marked inconsistent is still used. Rename it so the word means what a reader expects.",
+  contradictory_expected_answer: "The reference or the independent check disagrees with an expected value. Recompute every expected value by hand.",
+  reference_fails_its_own_cases: "The reference fails its own cases. Trace it on each case before returning.",
+  too_few_checked_cases: "Too few cases were confirmed by both implementations, or all confirmed cases have the same expected result.",
+  names_the_decision: "The title or prompt names the reasoning being practised. Remove that wording.",
+  giveaway_title: "The title gives the idea away. Use a neutral title that names the task.",
+  gives_away_connection: "The prompt mentions a hint or an earlier problem. Remove it.",
+  needs_untaught_knowledge: "The proposal needs knowledge the original did not. Remove the new prerequisite.",
+  ambiguous_prompt: "The prompt leaves something open. State it so that ambiguity is null.",
+  schema: "The reply did not follow the required JSON format.",
+};
 export type Target = { name: string; description: string };
 // Returns the names of failed checks; an empty list means the variant may be shown.
 export async function variantDefects(
@@ -133,7 +165,8 @@ export async function variantDefects(
   if (!check.executable || !check.referenceOk)
     defects.push("reference_fails_its_own_cases");
   if (check.conflicts.length) defects.push("contradictory_expected_answer");
-  if (verifiedInputCount(check) < 3) defects.push("too_few_checked_cases");
+  if (!evidenceFloor(check).met) defects.push("too_few_checked_cases");
+  if (variant.terms?.some((t) => !t.consistent)) defects.push("misleading_term");
   if (verified.length) {
     const calls = caseCalls(plan, verified);
     const shortcut = await runPython({
@@ -153,6 +186,9 @@ export async function variantDefects(
     )
       defects.push("shortcut_not_runnable");
     else if (shortcutPasses) defects.push("shortcut_not_resisted");
+    // A shortcut that only crashes fails because of its shape, not because the idea is missing.
+    else if (!shortcut.calls.some((c) => c.status === "ok" && c.match === false))
+      defects.push("shortcut_fails_only_by_error");
     if (
       original.plan.language === "python" &&
       original.plan.entry &&

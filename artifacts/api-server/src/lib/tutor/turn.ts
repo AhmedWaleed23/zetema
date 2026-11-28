@@ -59,7 +59,8 @@ constraints_met: "yes", "no" or "not_assessed" for the assignment's stated limit
 idea: whether the student's own work shows the central decision: "shown", "not_shown", "bypassed" (correct by a route that avoids it) or "not_assessed";
 decision: the id of the plan decision this turn is about, or "";
 decision_basis: "difficulty" when the student's work shows trouble with that decision, "demonstrated" when it shows they made it, else "none";
-preference: "no_code" if the student asked for no code from now on, "allow_code" if they lifted it, else "none".`;
+preference: "no_code" if the student asked for no code from now on, "allow_code" if they lifted it, else "none";
+claim_returned and claim_intended: only when pending_prediction is present and the student's current message answers it. For the last pending case, copy the value the student says their code returns into claim_returned and the value they say is the right answer into claim_intended, exactly as they wrote them. Use "" for a value they did not state, and "" for both in every other turn. Do not correct or complete what they wrote.`;
 
 export const tutorSchema = z
   .object({
@@ -84,6 +85,8 @@ export const tutorSchema = z
     decision: z.string().max(40),
     decision_basis: z.enum(["difficulty", "demonstrated", "none"]),
     preference: z.enum(["no_code", "allow_code", "none"]),
+    claim_returned: z.string().max(160),
+    claim_intended: z.string().max(160),
   })
   .strict();
 export type TutorOutput = z.infer<typeof tutorSchema>;
@@ -464,8 +467,13 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
     out.quote &&
     !own.includes(out.quote) &&
     !squeeze(own).includes(squeeze(out.quote))
-  )
-    reasons.push("non_exact_quote");
+  ) {
+    // A judgement must rest on the student's real words. For other moves the quote is only a
+    // pointer, so a wrong one is dropped instead of costing the student the whole reply.
+    if (["assess", "predict", "review_prediction"].includes(out.move) || out.verdict !== "none")
+      reasons.push("non_exact_quote");
+    else out.quote = "";
+  }
   if (out.move === "review_prediction" && (!ctx.hasPendingPrediction || ctx.action !== "ask"))
     reasons.push("no_pending_prediction_to_review");
   if (out.move === "run" && !out.run_input.trim())
@@ -475,6 +483,9 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
 
   const cases: CaseView[] = [];
   const mayShow = out.move === "predict" || out.move === "assess";
+  // Only a prediction or an assessment can show a test input. For any other move the ids are
+  // dropped, so nothing is shown and the reply itself is kept.
+  if (!mayShow) out.show_cases = [];
   if (out.show_cases.length && (!mayShow || !plan || !ctx.check || !e))
     reasons.push("case_outside_scope");
   else
@@ -611,6 +622,7 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
 // What can honestly be said from running the code alone, when the model gave nothing usable.
 export function evidenceOnly(
   ctx: TurnContext,
+  limited = false,
 ): { text: string; cases: CaseView[]; assessment: Assessment } | null {
   const e = ctx.evidence,
     plan = ctx.plan;
@@ -640,7 +652,7 @@ export function evidenceOnly(
       : ` The assignment also has this limit: "${limit.text.replace(/\.$/, "")}". That was not judged here.`;
   const text = failing
     ? `Your code was run on ${e.total} checked inputs and matched ${e.passed}. Here is one it did not match.${growthNote}`
-    : `Your code was run on ${e.total} checked inputs and matched all of them.${growthNote} Whether the method is right in general was not judged, because the tutor model did not give a usable reply.`;
+    : `Your code was run on ${e.total} checked inputs and matched all of them.${growthNote} Whether the method is right in general was not judged, because ${limited ? "too few inputs could be verified for this problem to call an attempt right or wrong" : "the tutor model did not give a usable reply"}.`;
   return {
     text,
     cases: shown ? [shown] : [],

@@ -959,6 +959,100 @@ const vowels: Exercise = {
   },
 };
 
+
+// Synthetic exercises for the diagnosis library: one task that can go wrong in two different ways,
+// and one with a valid early return that must not be flagged.
+const coldest: Exercise = {
+  key: "coldest",
+  match: /coldest\(/,
+  text: "A weather station stores one temperature reading per hour as a list of integers readings. Readings can be negative, zero or positive and the list is never empty. Write coldest(readings) that returns the lowest reading.\nExample: coldest([4, -2, 7]) returns -2.",
+  plan: {
+    ...base,
+    title: "Lowest reading",
+    language: "python",
+    summary: "A non-empty list of integer readings goes in. The smallest of them comes out.",
+    constraints: [
+      { text: "Readings can be negative, zero or positive.", kind: "domain", source: "stated", bound: "none" },
+      { text: "The list is never empty.", kind: "domain", source: "stated", bound: "none" },
+    ],
+    entry: { name: "coldest", params: ["readings"] },
+    reference:
+      "def coldest(readings):\n    lowest = readings[0]\n    for r in readings:\n        if r < lowest:\n            lowest = r\n    return lowest\n",
+    oracle: "def coldest(readings):\n    return sorted(readings)[0]\n",
+    cases: [
+      c("([4, -2, 7],)", "-2", "the stated example", "statement"),
+      c("([-3, 0, -8],)", "-8", "ordinary mixed readings"),
+      c("([5, 9, 6],)", "5", "every reading is above zero"),
+      c("([3],)", "3", "a single positive reading"),
+      c("([8, 7, 2],)", "2", "the lowest reading comes last"),
+      c("([0, 0],)", "0", "all equal"),
+    ],
+    compare: "exact",
+    concept: {
+      name: "A running best needs a starting state",
+      explanation:
+        "To find the shortest person in a queue you start by remembering the first person, then compare everyone else with whoever you are remembering.",
+    },
+    footholds: ["Work the example by hand and note what you remember after each reading."],
+    steps: [
+      { action: "Remember the first reading as the lowest so far.", code: "lowest = readings[0]", why: "The first reading is always a legal answer.", contains_answer: false },
+      { action: "Compare every reading with the remembered one and keep the lower.", code: "for r in readings:\n    if r < lowest:\n        lowest = r", why: "Each reading gets one chance to replace the remembered one.", contains_answer: false },
+      { action: "Return the remembered reading after the loop.", code: "return lowest", why: "Only after every reading has been compared is it the lowest.", contains_answer: true },
+    ],
+    decisions: [
+      { id: "starting-state", name: "choosing what the lowest-so-far starts as", description: "The start must be right for every allowed list." },
+      { id: "answer-after-loop", name: "answering only after every reading was compared", description: "A lower reading can come later." },
+    ],
+  },
+  drafts: {
+    zero: "def coldest(readings):\n    lowest = 0\n    for r in readings:\n        if r < lowest:\n            lowest = r\n    return lowest\n",
+    early:
+      "def coldest(readings):\n    lowest = readings[0]\n    for r in readings:\n        if r < lowest:\n            return r\n    return lowest\n",
+    skipsLast:
+      "def coldest(readings):\n    lowest = readings[0]\n    for i in range(len(readings) - 1):\n        if readings[i] < lowest:\n            lowest = readings[i]\n    return lowest\n",
+    correct:
+      "def coldest(readings):\n    lowest = readings[0]\n    for r in readings:\n        if r < lowest:\n            lowest = r\n    return lowest\n",
+  },
+};
+const allPaid: Exercise = {
+  key: "allPaid",
+  match: /all_paid\(/,
+  text: "A club keeps a list balances with one integer per member: the amount that member still owes. Write all_paid(balances) that returns True when no member owes anything (every balance is 0) and False otherwise. An empty list returns True.\nExample: all_paid([0, 0, 5]) returns False.",
+  plan: {
+    ...base,
+    title: "Has every member paid",
+    language: "python",
+    summary: "A list of amounts owed goes in. True comes out when every amount is 0, otherwise False.",
+    constraints: [{ text: "An empty list returns True.", kind: "output", source: "stated", bound: "none" }],
+    entry: { name: "all_paid", params: ["balances"] },
+    reference: "def all_paid(balances):\n    for b in balances:\n        if b != 0:\n            return False\n    return True\n",
+    oracle: "def all_paid(balances):\n    return len([b for b in balances if b != 0]) == 0\n",
+    cases: [
+      c("([0, 0, 5],)", "False", "the stated example", "statement"),
+      c("([0, 0, 0],)", "True", "everyone has paid"),
+      c("([],)", "True", "no members"),
+      c("([7],)", "False", "one member who owes"),
+      c("([3, 0, 0],)", "False", "only the first member owes"),
+      c("([0],)", "True", "one member who has paid"),
+    ],
+    compare: "exact",
+    concept: {
+      name: "One counterexample settles an every-item question",
+      explanation: "To check that every window is closed you can stop at the first open one, but you cannot say yes until you have looked at all of them.",
+    },
+    footholds: ["Decide by hand for [0, 0, 5] and note which entry settled it."],
+    steps: [
+      { action: "Look at each balance and answer False at the first one that is not 0.", code: "for b in balances:\n    if b != 0:\n        return False", why: "One unpaid balance is enough for False.", contains_answer: false },
+      { action: "Answer True after the loop.", code: "return True", why: "True needs every balance to have been seen.", contains_answer: true },
+    ],
+    decisions: [{ id: "when-to-answer", name: "deciding when True and when False can be answered", description: "False needs one balance; True needs all of them." }],
+  },
+  drafts: {
+    hasty: "def all_paid(balances):\n    for b in balances:\n        if b == 0:\n            return True\n    return False\n",
+    correct: "def all_paid(balances):\n    for b in balances:\n        if b != 0:\n            return False\n    return True\n",
+  },
+};
+
 // More specific patterns come first so a clarified problem does not match its ambiguous original.
 export const EXERCISES: Exercise[] = [
   clarified,
@@ -971,6 +1065,8 @@ export const EXERCISES: Exercise[] = [
   division,
   ambiguous,
   vowels,
+  coldest,
+  allPaid,
 ];
 export const exercise = (key: string) => EXERCISES.find((e) => e.key === key)!;
 export const exerciseFor = (text: string) =>

@@ -11,7 +11,7 @@ import {
   StartTutorSessionBody, SaveTutorDraftBody, SubmitTutorTurnBody, UpdateTutorProblemBody, DisputeLearningRecordBody,
   StartTutorSessionResponse, GetLearningRecordResponse, GetTutorTurnDraftResponse,
 } from "@workspace/api-zod";
-import { AppError, aiAvailable } from "../lib/openrouter";
+import { AppError, aiAvailable, paidRoute } from "../lib/openrouter";
 import { visibleProblem, presentExplanation, presentPublicExplanation, saveExplanation } from "../lib/explanation-store";
 import { reviewExplanation, publishExplanation } from "../lib/review-service";
 import { reserveUpload,transcribe,confirmSubmission,generate,presentProblem } from "../lib/problem-service";
@@ -41,8 +41,10 @@ router.use(async (req, res, next): Promise<void> => {
 });
 router.get("/status", (_req, res) => {
   res.json(GetStatusResponse.parse({
-    aiEnabled: aiAvailable(), paidAiEnabled: false,
-    message: aiAvailable()
+    aiEnabled: aiAvailable(), paidAiEnabled: aiAvailable() && !!paidRoute(),
+    message: aiAvailable() && paidRoute()
+      ? "An owner-approved paid test model is configured with request and spending ceilings."
+      : aiAvailable()
       ? "Free-only OpenRouter review is configured. Availability depends on provider quota; paid AI is disabled."
       : "Live AI review is unavailable. Checked examples and private draft saving still work. Paid AI is disabled.",
   }));

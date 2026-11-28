@@ -92,6 +92,9 @@ const START_MS = 90000;
 const MAX_ACTIVE = 2;
 let pyodideDir: string | null | undefined;
 function locate() {
+  // A host that cannot isolate untrusted code (no egress restriction around this process) turns
+  // execution off; every caller already handles an unavailable runner.
+  if (process.env.EXPLAINIT_CODE_RUNNER === "off") return null;
   if (pyodideDir !== undefined) return pyodideDir;
   try {
     pyodideDir = path.dirname(

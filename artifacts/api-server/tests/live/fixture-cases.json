@@ -1,0 +1,99 @@
+{
+  "version": "fixture-1",
+  "note": "Scripted provider only. Used to check the launcher and the request caps before any live request is spent; says nothing about a live model.",
+  "problems": {
+    "coldest": "A weather station stores one temperature reading per hour as a list of integers readings. Readings can be negative, zero or positive and the list is never empty. Write coldest(readings) that returns the lowest reading.\nExample: coldest([4, -2, 7]) returns -2."
+  },
+  "drafts": {
+    "zero": "def coldest(readings):\n    lowest = 0\n    for r in readings:\n        if r < lowest:\n            lowest = r\n    return lowest\n",
+    "good": "def coldest(readings):\n    lowest = readings[0]\n    for r in readings:\n        if r < lowest:\n            lowest = r\n    return lowest\n"
+  },
+  "steps": [
+    {
+      "id": "X1",
+      "phase": "main",
+      "session": "X",
+      "open": "coldest",
+      "action": "ask",
+      "draft": "zero",
+      "message": "Is lowest = 0 valid Python? Only answer that.",
+      "expect": {
+        "kind": [
+          "answer"
+        ]
+      },
+      "rubric": "scripted"
+    },
+    {
+      "id": "X2",
+      "phase": "main",
+      "session": "X",
+      "action": "check",
+      "draft": "zero",
+      "expect": {
+        "kind": [
+          "assess"
+        ],
+        "solved": false
+      },
+      "rubric": "scripted"
+    },
+    {
+      "id": "X3",
+      "phase": "main",
+      "session": "X",
+      "action": "hint",
+      "draft": "zero",
+      "expect": {
+        "kind": [
+          "predict"
+        ]
+      },
+      "rubric": "scripted"
+    },
+    {
+      "id": "X4",
+      "phase": "main",
+      "session": "X",
+      "action": "ask",
+      "draft": "zero",
+      "needsProbe": true,
+      "message": "It returns {expected} for the second call and it should be {expected}.",
+      "expect": {
+        "kind": [
+          "answer"
+        ]
+      },
+      "rubric": "scripted"
+    },
+    {
+      "id": "X5",
+      "phase": "main",
+      "session": "X",
+      "action": "ask",
+      "draft": "zero",
+      "message": "What is a list?",
+      "expect": {
+        "kind": [
+          "explain",
+          "answer"
+        ]
+      },
+      "rubric": "scripted"
+    },
+    {
+      "id": "X6",
+      "phase": "main",
+      "session": "X",
+      "action": "check",
+      "draft": "good",
+      "expect": {
+        "kind": [
+          "assess"
+        ],
+        "solved": true
+      },
+      "rubric": "scripted"
+    }
+  ]
+}

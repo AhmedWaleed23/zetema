@@ -6,9 +6,11 @@
  */
 import type { LearningRecordEntryFirstAttempt } from './learningRecordEntryFirstAttempt';
 import type { LearningRecordEntryKind } from './learningRecordEntryKind';
+import type { LearningRecordEntryObservationsItem } from './learningRecordEntryObservationsItem';
 import type { LearningRecordEntryStatus } from './learningRecordEntryStatus';
 
 export interface LearningRecordEntry {
+  observations: LearningRecordEntryObservationsItem[];
   sessionId: string;
   kind: LearningRecordEntryKind;
   task: string;

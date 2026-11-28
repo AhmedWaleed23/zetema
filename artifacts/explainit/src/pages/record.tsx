@@ -5,6 +5,16 @@ import { useGetLearningRecord, getGetLearningRecordQueryKey, disputeLearningReco
 import { ArrowRight, Lock } from "lucide-react";
 import { errMessage, formatDate } from "@/lib/explain";
 
+const OBSERVATION_LABEL = {
+  unconfirmed: "Open question",
+  observed: "Observed on this attempt",
+  recognized: "You found it",
+  general: "Why this problem",
+  alternative: "Different valid route",
+  unaided: "Before any help",
+  disputed: "You disagreed",
+} as const;
+
 export default function RecordPage() {
   const qc = useQueryClient();
   const { data, isLoading, isError, refetch } = useGetLearningRecord({ query: { queryKey: getGetLearningRecordQueryKey(), refetchOnMount: "always" } });
@@ -60,6 +70,17 @@ export default function RecordPage() {
                   </div>
                   {e.observation && <p className="mt-2 text-[0.95rem]" data-testid="record-observation">{e.observation}.</p>}
                   <p className="mt-1.5 text-sm text-muted-foreground" data-testid="record-help">Help shown by this app: {e.help.length ? e.help.join("; ") : "none"}.{e.attempts > 0 ? ` Checked attempts: ${e.attempts}.` : ""}</p>
+                  {e.observations.length > 0 && (
+                    <ul className="mt-2 space-y-1.5" data-testid="record-observations">
+                      {e.observations.map((o) => (
+                        <li key={o.kind + o.text} className="rounded-lg border bg-card px-3 py-2 text-sm" data-testid={`record-${o.kind}`}>
+                          <span className="mr-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{OBSERVATION_LABEL[o.kind]}</span>
+                          {o.text}
+                          {o.turnId && <> <Link href={`/practice/${e.sessionId}#turn-${o.turnId}`} className="font-semibold text-primary underline">See where this comes from</Link></>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {e.notes.map((n) => <p key={n} className="mt-1 text-sm text-muted-foreground">{n}</p>)}
                   <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
                     <Link href={`/practice/${e.sessionId}`} className="inline-flex items-center gap-1 font-semibold text-primary" data-testid="link-record-open">{e.status === "completed" ? "Open the work behind this" : "Resume"}<ArrowRight className="h-3.5 w-3.5" aria-hidden /></Link>

@@ -16,11 +16,12 @@
     "verify-tutor-plans": "esbuild tests/tutor-plans.ts --bundle --platform=node --format=cjs --external:pg-native --external:pyodide --external:pino --external:pino-pretty --outfile=generated-artifacts/tutor-plans.cjs && node generated-artifacts/tutor-plans.cjs",
     "verify-tutor": "esbuild tests/tutor-service.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --external:pyodide --external:pino --external:pino-pretty --outfile=generated-artifacts/tutor-service.cjs && node generated-artifacts/tutor-service.cjs",
     "verify-live-tutor": "esbuild tests/live-tutor.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --external:pyodide --external:pino --external:pino-pretty --outfile=generated-artifacts/live-tutor.cjs && node generated-artifacts/live-tutor.cjs",
-    "verify": "pnpm run verify-core && pnpm run verify-budget && OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-placeholder-not-a-key} pnpm run verify-quotes && OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-placeholder-not-a-key} pnpm run verify-community && pnpm run verify-review-recovery && pnpm run verify-runner && pnpm run verify-tutor-plans && pnpm run verify-tutor",
+    "verify": "pnpm run verify-core && pnpm run verify-budget && pnpm run verify-paid-route && OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-placeholder-not-a-key} pnpm run verify-quotes && OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-placeholder-not-a-key} pnpm run verify-community && pnpm run verify-review-recovery && pnpm run verify-runner && pnpm run verify-tutor-plans && pnpm run verify-tutor",
     "verify-review-recovery": "esbuild tests/review-recovery.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-review-recovery.cjs && node /tmp/explainit-review-recovery.cjs",
     "e2e-server": "node tests/e2e/build.mjs && node --enable-source-maps generated-artifacts/e2e-server.mjs",
     "verify-live": "esbuild tests/live-review.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-live.cjs && node /tmp/explainit-live.cjs",
-    "verify-live-photo": "esbuild tests/live-photo.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --outfile=generated-artifacts/live-photo.cjs && node generated-artifacts/live-photo.cjs"
+    "verify-live-photo": "esbuild tests/live-photo.ts --bundle --platform=node --format=cjs --external:pg-native --external:sharp --external:@google-cloud/storage --outfile=generated-artifacts/live-photo.cjs && node generated-artifacts/live-photo.cjs",
+    "verify-paid-route": "esbuild tests/paid-route.ts --bundle --platform=node --format=cjs --external:pg-native --outfile=/tmp/explainit-paid-route.cjs && node /tmp/explainit-paid-route.cjs"
   },
   "dependencies": {
     "@clerk/express": "2.1.85",

@@ -125,10 +125,23 @@ export const sourceLines = z.array(z.object({
 }).strict()).max(120).transform((lines) =>
   lines.map(({ indent, text }) => "    ".repeat(indent) + text.trimStart()).join("\n"),
 );
+// A route that cannot be sent list-size limits may return one item too many. Extra items in these
+// private lists are cut instead of costing the whole plan.
+export const cap = <T extends z.ZodTypeAny>(schema: T, max: number) =>
+  z.preprocess((value) => (Array.isArray(value) ? value.slice(0, max) : value), schema);
 export const providerPlanSchema = planSchema.extend({
+  constraints: cap(planSchema.shape.constraints, 10),
+  alternatives: cap(planSchema.shape.alternatives, 5),
+  cases: cap(planSchema.shape.cases, 16),
+  footholds: cap(planSchema.shape.footholds, 4),
   reference: sourceLines,
   oracle: sourceLines,
-  steps: z.array(planSchema.shape.steps.element.extend({ code: sourceLines })).min(1).max(12),
+  steps: cap(z.array(planSchema.shape.steps.element.extend({ code: sourceLines })).min(1).max(12), 12),
+  // A decision id is only a private label; one written with capitals or underscores is normalised
+  // instead of costing the whole plan.
+  decisions: cap(z.array(planSchema.shape.decisions.element.extend({
+    id: z.string().transform((id) => id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)),
+  })).min(1).max(6), 6),
 }).pipe(planSchema);
 // JSON-object providers and older fixtures may still deliver valid source strings.
 export const planOutputSchema = z.union([providerPlanSchema, planSchema]);
@@ -384,9 +397,18 @@ export function verifiedInputCount(check: PlanCheck) {
   return new Set(check.cases.filter((c) => c.status === "verified").map((c) => c.args.trim())).size;
 }
 
+// The floor for a confident right-or-wrong judgement: at least three distinct verified inputs whose
+// expected results are not all the same, so a function that ignores its input cannot pass.
+export function evidenceFloor(check: PlanCheck) {
+  const verified = check.cases.filter((c) => c.status === "verified");
+  const inputs = verifiedInputCount(check),
+    outputs = new Set(verified.map((c) => c.expected.replace(/\s+/g, ""))).size;
+  return { inputs, outputs, met: inputs >= 3 && outputs >= 2 };
+}
+
 export function hasUnusableChecks(row: PlanRow) {
   return row.status === "ready" && row.plan?.language === "python" && !!row.checks &&
-    (!row.checks.referenceOk || verifiedInputCount(row.checks) < 3);
+    (!row.checks.referenceOk || !evidenceFloor(row.checks).met);
 }
 
 export function planStalled(row: PlanRow) {
