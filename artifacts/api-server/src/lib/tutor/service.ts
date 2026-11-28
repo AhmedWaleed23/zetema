@@ -45,6 +45,14 @@ import {
 } from "./turn";
 import { excludesHint, planHints, requestsHint, reviewHint, type HintTactic } from "./hints";
 import {
+  type Branch,
+  SINGLE_PROBE,
+  branchReply,
+  libraryEntry,
+  matchLibrary,
+  readPrediction,
+} from "./library";
+import {
   FOLLOW_PROMPT,
   followJsonSchema,
   followSchema,
@@ -124,13 +132,31 @@ type State = {
   prefs: { noCode: boolean };
   help: { kind: string; turnId: string; at: string }[];
   attempts: AttemptRecord[];
-  pending: { turnId: string; revision: number; cases: CaseView[] } | null;
+  pending: {
+    turnId: string;
+    revision: number;
+    cases: CaseView[];
+    library?: { entry: string; anchor: string };
+  } | null;
+  // A model label is a reading ("difficulty", "demonstrated"); it never becomes "supported" on its own.
   target: {
     decision: string;
     name: string;
     basis: "difficulty" | "demonstrated";
     quote: string;
     turnId: string;
+  } | null;
+  // "open": a failed run and a code pattern raised a library question. "supported" or "recognized":
+  // the learner's own prediction, compared with the real run, settled which explanation fits.
+  diagnosis: {
+    entry: string;
+    status: "open" | "supported" | "recognized";
+    branch: Branch | null;
+    probed: boolean;
+    turnId: string;
+    revision: number;
+    anchor: string;
+    at: string;
   } | null;
   faded: boolean;
   followUp: { status: "none" | "available" | "unavailable"; note: string };
@@ -210,6 +236,7 @@ function fresh(text: string): State {
     attempts: [],
     pending: null,
     target: null,
+    diagnosis: null,
     faded: false,
     followUp: { status: "none", note: "" },
     basis: null,
@@ -221,7 +248,7 @@ function fresh(text: string): State {
 // Sessions written by the earlier build keep their transcript; what they recorded is carried as a summary.
 function upgrade(row: Row): State {
   const old = row.state as any;
-  if (old?.v === 2) return old;
+  if (old?.v === 2) return { diagnosis: null, ...old };
   const state = fresh(row.problem_text);
   state.prior = {
     solutionSeen: !!old?.prior?.solutionSeen || !!old?.reveals?.full,
@@ -1279,7 +1306,7 @@ async function modelAction(
     codeRun: !!evidence?.ran,
   };
   const priorHints = (history as TurnRow[])
-    .filter(t => t.reply?.kind === "hint" && (t.request?.version ?? 1) === state.version &&
+    .filter(t => (t.reply?.kind === "hint" || t.evidence?.libraryStep === "probe") && (t.request?.version ?? 1) === state.version &&
       (t.request?.draft ?? "").trim() === ctx.draft.trim())
     .map(t => ({ tactic: t.evidence?.hintTactic as HintTactic | undefined, text: String(t.reply.text) }));
   const hintRequested = requestsHint(action, ctx.message, priorHints.length > 0);
@@ -1294,7 +1321,73 @@ async function modelAction(
     },
   });
 
+  const lib =
+    plan && check && planRow && evidence
+      ? await matchLibrary(planRow.id, plan, check, evidence, request.draft)
+      : null;
+  if (lib) diagnostics.library = lib.entry.id;
+  const sameDraft = (st: State) =>
+    st.diagnosis?.entry === lib?.entry.id && st.diagnosis?.revision === s.revision;
+  const openQuestion = (st: State, probed: boolean) => {
+    if (!lib || (sameDraft(st) && (st.diagnosis!.probed || !probed))) return;
+    st.diagnosis = {
+      entry: lib.entry.id,
+      status: "open",
+      branch: null,
+      probed,
+      turnId,
+      revision: s.revision,
+      anchor: lib.anchor,
+      at: now(),
+    };
+  };
+  // A hint request on a draft that matches a library entry gets the entry's contrast first: two real
+  // inputs with their results held back, so the learner's prediction can show which explanation fits.
+  if (lib && hintRequested && !state.prefs.noCode && !(sameDraft(state) && state.diagnosis!.probed)) {
+    const shown = [lib.contrastId, lib.caseId]
+      .map((cid) => cid && evidenceCase(plan!, check!, evidence!, cid))
+      .filter((c): c is CaseView => !!c);
+    return {
+      diagnostics: { ...diagnostics, libraryStep: "probe" },
+      outcome: {
+        status: "delivered",
+        kind: action,
+        reply: {
+          ...note(shown.length > 1 ? lib.entry.probe : SINGLE_PROBE, "predict"),
+          cases: shown.map((c) => ({
+            ...c,
+            expected: null,
+            returned: null,
+            printed: null,
+            error: null,
+            outcome: "hidden" as const,
+          })),
+          basis: "prepared",
+        },
+        evidence: {
+          basis: "prepared",
+          library: lib.entry.id,
+          libraryStep: "probe",
+          contrast: lib.entry.contrast,
+          hintTactic: "prediction",
+        },
+        apply: (st, earlier) => {
+          addHelp(st, "counterexample", turnId);
+          if (earlier) return;
+          st.pending = {
+            turnId,
+            revision: s.revision,
+            cases: shown,
+            library: { entry: lib.entry.id, anchor: lib.anchor },
+          };
+          openQuestion(st, true);
+        },
+      },
+    };
+  }
+
   const settleAttempt = (st: State, a: Assessment | null, idea: string) => {
+    if (a?.output === "failed") openQuestion(st, false);
     const attempt = st.attempts.find((x) => x.turnId === turnId);
     if (attempt && a)
       Object.assign(attempt, {
@@ -1488,6 +1581,54 @@ async function modelAction(
     await finishInference(requestId, result);
     requestId = undefined;
     const out = valid.output;
+    const probe = pending?.library ? libraryEntry(pending.library.entry) : null;
+    const answered = pending?.cases[pending.cases.length - 1];
+    const branch =
+      probe && answered && action === "ask" && !hintRequested
+        ? readPrediction(answered, out.claim_returned, out.claim_intended)
+        : null;
+    if (probe && pending && answered && branch) {
+      diagnostics.libraryStep = "reading";
+      diagnostics.branch = branch;
+      return {
+        diagnostics,
+        outcome: {
+          status: "delivered",
+          kind: action,
+          reply: {
+            ...note(
+              branchReply(probe, branch, answered, pending.library!.anchor, out.claim_returned),
+              "answer",
+            ),
+            cases: pending.cases,
+            basis: "prepared",
+          },
+          evidence: {
+            basis: "evidence",
+            library: probe.id,
+            libraryStep: "reading",
+            branch,
+            move: "review_prediction",
+            usage: result.usage,
+          },
+          apply: (st, earlier) => {
+            addHelp(st, "feedback", turnId);
+            if (earlier || st.pending?.turnId !== pending.turnId) return;
+            st.pending = null;
+            st.diagnosis = {
+              entry: probe.id,
+              status: branch === "recognized" ? "recognized" : "supported",
+              branch,
+              probed: true,
+              turnId,
+              revision: s.revision,
+              anchor: pending.library!.anchor,
+              at: now(),
+            };
+          },
+        },
+      };
+    }
     let hintTactic: HintTactic | undefined;
     if (out.move === "hint" && excludesHint(ctx.message))
       return { diagnostics, outcome: fallback("invalid_output") };
@@ -1595,10 +1736,12 @@ async function modelAction(
           if (!valid.solved || earlier) return;
           if (row.kind === "original")
             st.followUp = { status: "available", note: "" };
-          if (!st.target && plan) {
-            const d =
-              plan.decisions.find((x) => x.id === out.decision) ??
-              plan.decisions[0]!;
+          // Without a named decision the follow-up is general practice, not a claim about this learner.
+          const d =
+            out.decision_basis === "demonstrated"
+              ? plan?.decisions.find((x) => x.id === out.decision)
+              : undefined;
+          if (!st.target && d) {
             st.target = {
               decision: d.id,
               name: d.name,
@@ -1724,10 +1867,19 @@ export async function startFollowUp(owner: string, sessionId: string) {
       return unavailable("The tutor has no plan for the original problem.");
     if (!aiAvailable())
       return unavailable("It needs the tutor model, which is not configured.");
-    const decision =
-      plan.decisions.find((d) => d.id === pstate.target?.decision) ??
-      plan.decisions[0]!;
-    const basis = pstate.target?.basis ?? "demonstrated";
+    // The target comes from what this learner's work supported. Without that, the new problem is
+    // general practice on the task's first decision and is recorded as such.
+    const supported =
+      pstate.diagnosis?.status === "supported" && !pstate.dispute
+        ? libraryEntry(pstate.diagnosis.entry)
+        : null;
+    const named = pstate.dispute
+      ? undefined
+      : plan.decisions.find((d) => d.id === pstate.target?.decision);
+    const decision = supported
+      ? { id: supported.id, name: supported.name, description: supported.transfer.keep }
+      : (named ?? plan.decisions[0]!);
+    const basis = supported ? "supported" : named ? pstate.target!.basis : "general";
     let accepted: {
         variant: ReturnType<typeof followSchema.parse>;
         check: PlanCheck;
@@ -1748,9 +1900,14 @@ export async function startFollowUp(owner: string, sessionId: string) {
               description: decision.description,
             },
             why_this_decision:
-              basis === "difficulty"
-                ? "the student had trouble with it"
-                : "the student used it in their solution",
+              basis === "supported"
+                ? "the student's own prediction about their code showed trouble with it"
+                : basis === "difficulty"
+                  ? "the tutor read the student's work as showing trouble with it (unconfirmed)"
+                  : basis === "demonstrated"
+                    ? "the student used it in their solution"
+                    : "general practice; nothing specific was observed about this student",
+            ...(supported ? { transfer_spec: supported.transfer } : {}),
             original_solution_outline: plan.steps.map((st) => st.action),
             titles_already_used: children.map((c) =>
               upgrade(c).versions[0]!.text.slice(0, 80),
@@ -1907,6 +2064,11 @@ function attemptPhrase(a: AttemptRecord) {
   return `${outputs}${limit}`;
 }
 
+type Observation = {
+  kind: "unconfirmed" | "observed" | "recognized" | "general" | "alternative" | "unaided" | "disputed";
+  text: string;
+  turnId: string | null;
+};
 function observe(
   row: Row,
   state: State,
@@ -1920,9 +2082,43 @@ function observe(
     result: string;
     turnId: string;
   } | null;
+  observations: Observation[];
 } {
   const notes: string[] = [],
+    observations: Observation[] = [],
     first = state.attempts[0] ?? null;
+  const entry = libraryEntry(state.diagnosis?.entry);
+  if (entry && state.diagnosis && !hideTarget) {
+    const d = state.diagnosis;
+    observations.push(
+      state.dispute
+        ? {
+            kind: "disputed",
+            turnId: d.turnId,
+            text: `A reading about "${entry.name}" was recorded here. You disagreed, so it is not used to choose later practice.`,
+          }
+        : d.status === "open"
+          ? {
+              kind: "unconfirmed",
+              turnId: d.turnId,
+              text: `A check failed in a way that can come from "${entry.name}". ${d.probed ? "You were asked to predict two results and the draft changed or no prediction came, so" : "Nothing asked you about it, so"} this is an open question, not a finding.`,
+            }
+          : d.status === "recognized"
+            ? {
+                kind: "recognized",
+                turnId: d.turnId,
+                text: "You predicted what your code returned and named the right answer yourself. The mismatch was yours to find; no difficulty is recorded.",
+              }
+            : {
+                kind: "observed",
+                turnId: d.turnId,
+                text:
+                  d.branch === "mechanism"
+                    ? `Your prediction of what your code returns differed from what it returned when run. On this attempt that supports difficulty with "${entry.name}".`
+                    : `You predicted what your code returns and gave that as the right answer, where the task asks for something else. On this attempt that supports difficulty with "${entry.name}".`,
+              },
+    );
+  }
   if (state.legacy) {
     const help = helpList(state.legacy.help);
     notes.push(
@@ -1936,6 +2132,7 @@ function observe(
           : null,
       notes,
       firstAttempt: null,
+      observations: [],
     };
   }
   if (state.prior.earlierAttempts > 0)
@@ -1956,6 +2153,7 @@ function observe(
           : null,
       notes,
       firstAttempt: null,
+      observations,
     };
   const before = helpList(first.helpBefore),
     unaided = before.length === 0;
@@ -1984,11 +2182,38 @@ function observe(
             : first.idea === "not_shown"
               ? `. The tutor read it as not yet making this decision: "${target}"`
               : "";
-    } else if (state.target?.basis === "difficulty")
-      notes.push(
-        `The tutor read your work as showing difficulty with "${target}"${state.target.quote ? `, from this part: "${state.target.quote}"` : ""}. That is the tutor's reading of one attempt.`,
-      );
+    } else if (state.target?.basis === "difficulty" && !state.dispute && !entry)
+      observations.push({
+        kind: "unconfirmed",
+        turnId: state.target.turnId,
+        text: `The tutor model read your work as showing difficulty with "${target}"${state.target.quote ? `, from this part: "${state.target.quote}"` : ""}. Nothing you ran or said confirmed it; it is the model's reading of one attempt.`,
+      });
   }
+  if (row.kind === "followup" && state.basis && !hideTarget)
+    observations.push({
+      kind: "general",
+      turnId: null,
+      text:
+        state.basis.basis === "general"
+          ? "This new problem was general practice. It was not chosen from anything observed in your work."
+          : state.basis.basis === "supported"
+            ? `This new problem was chosen because your own prediction on the earlier problem supported difficulty with "${state.basis.targetName}".`
+            : state.basis.basis === "difficulty"
+              ? `This new problem was chosen from the tutor model's unconfirmed reading of the earlier problem ("${state.basis.targetName}").`
+              : `This new problem was chosen to practise a decision you used on the earlier problem ("${state.basis.targetName}").`,
+    });
+  if (first.idea === "bypassed")
+    observations.push({
+      kind: "alternative",
+      turnId: first.turnId,
+      text: "Your first attempt was correct by a different valid route from the one the practice was built around.",
+    });
+  if (unaided && first.output === "passed")
+    observations.push({
+      kind: "unaided",
+      turnId: first.turnId,
+      text: "Your first check matched every checked input before this app showed any help.",
+    });
   const later = helpList(state.help.map((h) => h.kind)).filter(
     (h) => !before.includes(h),
   );
@@ -2002,7 +2227,7 @@ function observe(
     notes.push(
       "Assessed by the tutor model's reading, not by running code or by a person.",
     );
-  return { statement, notes, firstAttempt };
+  return { statement, notes, firstAttempt, observations };
 }
 
 export async function learningRecord(owner: string) {
@@ -2035,7 +2260,7 @@ export async function learningRecord(owner: string) {
     const hide =
       cueing.has(row.id) ||
       (row.kind === "followup" && state.attempts.length === 0);
-    const { statement, notes, firstAttempt } = observe(row, state, hide);
+    const { statement, notes, firstAttempt, observations } = observe(row, state, hide);
     return {
       sessionId: row.id,
       kind: row.kind,
@@ -2052,6 +2277,7 @@ export async function learningRecord(owner: string) {
       ),
       firstAttempt,
       observation: statement,
+      observations,
       notes:
         hide && row.kind === "original"
           ? [

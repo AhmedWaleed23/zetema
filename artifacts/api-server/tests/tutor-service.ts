@@ -1001,6 +1001,156 @@ async function recurringHint() {
   assert.equal(tutorPayloads.at(-1).previously_observed_decision, undefined);
 }
 
+// The diagnosis library: a failed run plus a code pattern only opens a question; the learner's own
+// prediction, compared with the real run, decides which explanation is supported.
+async function library() {
+  const owner = await learner();
+  const zero = exercise("coldest").drafts.zero!,
+    early = exercise("coldest").drafts.early!;
+  const record = async (id: string) =>
+    (await learningRecord(owner)).entries.find((e) => e.sessionId === id)!;
+
+  // A factual request on a matching draft stays factual: no probe, no library data sent to the model.
+  let s = await open(owner, "coldest");
+  s = await act(owner, s, "ask", { draft: zero, message: "Is lowest = 0 valid Python? Only answer that." });
+  assert.equal(last(s).reply!.kind, "answer");
+  assert.equal(last(s).reply!.cases.length, 0);
+  assert.ok(!JSON.stringify(tutorPayloads.at(-1)).includes("Choose an initial value"));
+
+  // A failed check opens an unconfirmed question and nothing more.
+  s = await act(owner, s, "check");
+  assert.equal(last(s).reply!.assessment!.output, "failed");
+  let entry = await record(s.id);
+  assert.deepEqual(entry.observations.map((o) => o.kind), ["unconfirmed"]);
+  assert.match(entry.observations[0]!.text, /open question, not a finding/);
+
+  // A hint request gets the entry's contrast: a passing and a failing input, results held back, no model call.
+  const before = calls.tutor;
+  s = await act(owner, s, "hint");
+  let probe = last(s);
+  assert.equal(calls.tutor, before, "the probe is prepared from evidence without a model call");
+  assert.equal(probe.reply!.kind, "predict");
+  assert.equal(probe.reply!.basis, "prepared");
+  assert.equal(probe.reply!.cases.length, 2);
+  assert.ok(probe.reply!.cases.every((c) => c.outcome === "hidden" && c.expected === null && c.returned === null));
+  assert.equal(probe.reply!.cases[1]!.input, "coldest([5, 9, 6])");
+  assert.doesNotMatch(probe.reply!.text, /initial|start|zero|negative/i);
+
+  // The learner mispredicts what the code does: the mechanism reading is supported and the help is a trace.
+  s = await act(owner, s, "ask", { message: "It returns 5 for the second one and it should be 5." });
+  let reading = last(s);
+  assert.equal(reading.reply!.basis, "prepared");
+  assert.match(reading.reply!.text, /returned 0 for coldest\(\[5, 9, 6\]\), not 5/);
+  assert.match(reading.reply!.text, /lowest = 0/);
+  assert.equal(reading.reply!.cases[1]!.returned, "0");
+  entry = await record(s.id);
+  assert.deepEqual(entry.observations.map((o) => o.kind), ["observed"]);
+  assert.match(entry.observations[0]!.text, /differed from what it returned/);
+  assert.equal(entry.observations[0]!.turnId, reading.id);
+
+  // Identical code, a learner who already sees the bug: confirmed in a sentence, no difficulty recorded.
+  const sees = await learner();
+  let t = await open(sees, "coldest");
+  t = await act(sees, t, "hint", { draft: zero });
+  assert.equal(last(t).reply!.kind, "predict");
+  t = await act(sees, t, "ask", { message: "It returns 0 but it should be 5." });
+  assert.match(last(t).reply!.text, /you have found the disagreement/);
+  assert.notEqual(last(t).reply!.text, reading.reply!.text);
+  let seen = (await learningRecord(sees)).entries.find((e) => e.sessionId === t.id)!;
+  assert.deepEqual(seen.observations.map((o) => o.kind), ["recognized"]);
+
+  // Identical code, a learner who thinks the wrong output is right: the requirement reading.
+  const thinks = await learner();
+  let u = await open(thinks, "coldest");
+  u = await act(thinks, u, "hint", { draft: zero });
+  u = await act(thinks, u, "ask", { message: "It returns 0 and it should be 0." });
+  assert.match(last(u).reply!.text, /The task's answer for that input is 5/);
+  assert.match(last(u).reply!.text, /which inputs does the task allow/);
+
+  // A prediction that does not state a value leaves the question open and falls back to the model's reply.
+  const vague = await learner();
+  let v = await open(vague, "coldest");
+  v = await act(vague, v, "hint", { draft: zero });
+  v = await act(vague, v, "ask", { message: "I predict something small." });
+  assert.equal(last(v).reply!.basis, "model");
+  assert.deepEqual(
+    (await learningRecord(vague)).entries.find((e) => e.sessionId === v.id)!.observations.map((o) => o.kind),
+    ["unconfirmed"],
+  );
+
+  // The draft changes after the question: the earlier probe is not read against the new code.
+  const edits = await learner();
+  let w = await open(edits, "coldest");
+  w = await act(edits, w, "hint", { draft: zero });
+  w = await act(edits, w, "ask", { draft: `${zero}\n# changed`, message: "It returns 5 and it should be 5." });
+  assert.notEqual(last(w).reply!.basis, "prepared");
+  assert.deepEqual(
+    (await learningRecord(edits)).entries.find((e) => e.sessionId === w.id)!.observations.map((o) => o.kind),
+    ["unconfirmed"],
+  );
+
+  // A different mistake on the same problem brings the other entry, with a different contrast and trace.
+  const other = await learner();
+  let x = await open(other, "coldest");
+  x = await act(other, x, "hint", { draft: early });
+  assert.equal(last(x).reply!.kind, "predict");
+  assert.equal(last(x).reply!.cases[1]!.input, "coldest([8, 7, 2])");
+  assert.notEqual(last(x).reply!.cases[1]!.input, probe.reply!.cases[1]!.input);
+  x = await act(other, x, "ask", { message: "It returns 2 and it should be 2." });
+  assert.match(last(x).reply!.text, /stop at “return r”/);
+  const otherEntry = (await learningRecord(other)).entries.find((e) => e.sessionId === x.id)!;
+  assert.match(otherEntry.observations[0]!.text, /Decide when the evidence is enough to return/);
+  assert.match(entry.observations[0]!.text, /Choose an initial value/);
+
+  // No match: a wrong draft that fits neither entry gets the ordinary hint flow.
+  const none = await learner();
+  let y = await open(none, "coldest");
+  y = await act(none, y, "hint", { draft: exercise("coldest").drafts.skipsLast! });
+  assert.equal(last(y).reply!.kind, "hint");
+  assert.ok(
+    (await learningRecord(none)).entries
+      .find((e) => e.sessionId === y.id)!
+      .observations.every((o) => !/Choose an initial value|Decide when the evidence/.test(o.text)),
+  );
+
+  // Correct lookalikes are never flagged: a valid early return, and a second hint does not probe twice.
+  const fine = await learner();
+  let z = await open(fine, "allPaid");
+  z = await act(fine, z, "check", { draft: exercise("allPaid").drafts.correct! });
+  assert.equal(last(z).reply!.assessment!.output, "passed");
+  assert.deepEqual(
+    (await learningRecord(fine)).entries.find((e) => e.sessionId === z.id)!.observations.map((o) => o.kind),
+    ["unaided"],
+  );
+  let hasty = await open(await learner(), "allPaid");
+  const hastyOwner = learners.at(-1)!;
+  hasty = await act(hastyOwner, hasty, "hint", { draft: exercise("allPaid").drafts.hasty! });
+  assert.equal(last(hasty).reply!.kind, "predict");
+  hasty = await act(hastyOwner, hasty, "hint");
+  assert.equal(last(hasty).reply!.kind, "hint", "the second hint changes tactic instead of repeating the probe");
+
+  // With the library switched off the same request takes the ordinary path; nothing else changes.
+  process.env.EXPLAINIT_DIAGNOSIS_LIBRARY = "off";
+  try {
+    const off = await learner();
+    let o = await open(off, "coldest");
+    o = await act(off, o, "ask", { draft: `${zero}\n`, message: "Is lowest = 0 valid Python? Only answer that." });
+    assert.equal(last(o).reply!.kind, "answer");
+    o = await act(off, o, "check");
+    assert.equal(last(o).reply!.assessment!.output, "failed");
+    o = await act(off, o, "hint");
+    assert.equal(last(o).reply!.kind, "hint");
+    assert.ok(
+      (await learningRecord(off)).entries
+        .find((e) => e.sessionId === o.id)!
+        .observations.every((ob) => !/Choose an initial value/.test(ob.text)),
+    );
+  } finally {
+    delete process.env.EXPLAINIT_DIAGNOSIS_LIBRARY;
+  }
+  GetLearningRecordResponse.parse(await learningRecord(owner));
+}
+
 async function reliability() {
   const a = await learner(),
     boundary = exercise("boundary");
@@ -1356,6 +1506,7 @@ async function main() {
     ["evidence and assessment", evidence],
     ["independent practice and record", followUps],
     ["reliability and privacy", reliability],
+    ["diagnosis library", library],
     ["skill timeline", skillTimeline],
     ["recurring hint", recurringHint],
     ["protected hints", protectedHints],

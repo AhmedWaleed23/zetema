@@ -1606,6 +1606,11 @@ export const StartTutorFollowUpResponse = zod.object({
 export const GetLearningRecordResponse = zod.object({
   "note": zod.string(),
   "entries": zod.array(zod.object({
+  "observations": zod.array(zod.object({
+  "kind": zod.enum(['unconfirmed', 'observed', 'recognized', 'general', 'alternative', 'unaided', 'disputed']),
+  "text": zod.string(),
+  "turnId": zod.string().nullable()
+})),
   "sessionId": zod.string(),
   "kind": zod.enum(['original', 'followup']),
   "task": zod.string(),
@@ -1649,6 +1654,11 @@ export const DisputeLearningRecordBody = zod.object({
 export const DisputeLearningRecordResponse = zod.object({
   "note": zod.string(),
   "entries": zod.array(zod.object({
+  "observations": zod.array(zod.object({
+  "kind": zod.enum(['unconfirmed', 'observed', 'recognized', 'general', 'alternative', 'unaided', 'disputed']),
+  "text": zod.string(),
+  "turnId": zod.string().nullable()
+})),
   "sessionId": zod.string(),
   "kind": zod.enum(['original', 'followup']),
   "task": zod.string(),

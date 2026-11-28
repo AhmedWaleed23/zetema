@@ -58,6 +58,8 @@ const base = {
   decision: "",
   decision_basis: "none",
   preference: "none",
+  claim_returned: "",
+  claim_intended: "",
 };
 
 export function scriptedTutor(data: any) {
@@ -95,7 +97,12 @@ export function scriptedTutor(data: any) {
     const right =
       actual &&
       message.replace(/\s+/g, "").includes(actual.replace(/\s+/g, ""));
+    // The last pending case is the one a prediction is read against; the two values are copied as written.
+    const claimed = /(?:returns|gives|predict)\s+(\S+?)[.,]?(?:\s|$)/i.exec(message)?.[1] ?? "";
+    const intended = /should (?:be|return|give)\s+(\S+?)[.,]?(?:\s|$)/i.exec(message)?.[1] ?? "";
     return reply({
+      claim_returned: claimed,
+      claim_intended: intended,
       move: "review_prediction",
       scope: "your prediction",
       text: right

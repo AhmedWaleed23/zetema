@@ -59,7 +59,8 @@ constraints_met: "yes", "no" or "not_assessed" for the assignment's stated limit
 idea: whether the student's own work shows the central decision: "shown", "not_shown", "bypassed" (correct by a route that avoids it) or "not_assessed";
 decision: the id of the plan decision this turn is about, or "";
 decision_basis: "difficulty" when the student's work shows trouble with that decision, "demonstrated" when it shows they made it, else "none";
-preference: "no_code" if the student asked for no code from now on, "allow_code" if they lifted it, else "none".`;
+preference: "no_code" if the student asked for no code from now on, "allow_code" if they lifted it, else "none";
+claim_returned and claim_intended: only when pending_prediction is present and the student's current message answers it. For the last pending case, copy the value the student says their code returns into claim_returned and the value they say is the right answer into claim_intended, exactly as they wrote them. Use "" for a value they did not state, and "" for both in every other turn. Do not correct or complete what they wrote.`;
 
 export const tutorSchema = z
   .object({
@@ -84,6 +85,8 @@ export const tutorSchema = z
     decision: z.string().max(40),
     decision_basis: z.enum(["difficulty", "demonstrated", "none"]),
     preference: z.enum(["no_code", "allow_code", "none"]),
+    claim_returned: z.string().max(160),
+    claim_intended: z.string().max(160),
   })
   .strict();
 export type TutorOutput = z.infer<typeof tutorSchema>;

@@ -25,6 +25,8 @@ export * from './learningRecord';
 export * from './learningRecordEntry';
 export * from './learningRecordEntryFirstAttempt';
 export * from './learningRecordEntryKind';
+export * from './learningRecordEntryObservationsItem';
+export * from './learningRecordEntryObservationsItemKind';
 export * from './learningRecordEntryStatus';
 export * from './learningRecordPatternsItem';
 export * from './materialError';

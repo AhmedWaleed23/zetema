@@ -23,7 +23,9 @@ Requirements:
 - State everything needed to solve it: inputs, outputs, constraints and at least one worked example of input and output.
 - The title and prompt must not name the method, the decision, the earlier problem or the student's earlier mistake, and must not contain a hint.
 - Do not require knowledge the original assignment did not need.
-- There must be a tempting shortcut that skips the target decision and gets some allowed input wrong.
+- There must be a tempting shortcut that skips the target decision and returns a wrong value (not an error) for some allowed input.
+- A word in the title or story must mean what a reader would expect it to mean. Do not name a quantity after something it is not.
+- When transfer_spec is present, follow it: keep is the reasoning to preserve, vary says how the setting must differ, shortcut is the tempting wrong approach to resist, and avoid lists wording that would give the idea away.
 
 ${PLAN_CODE_FORMAT}
 Return JSON only with two fields.
@@ -153,6 +155,9 @@ export async function variantDefects(
     )
       defects.push("shortcut_not_runnable");
     else if (shortcutPasses) defects.push("shortcut_not_resisted");
+    // A shortcut that only crashes fails because of its shape, not because the idea is missing.
+    else if (!shortcut.calls.some((c) => c.status === "ok" && c.match === false))
+      defects.push("shortcut_fails_only_by_error");
     if (
       original.plan.language === "python" &&
       original.plan.entry &&
