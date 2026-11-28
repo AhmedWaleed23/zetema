@@ -1475,6 +1475,28 @@ async function modelAction(
         : "The tutor model is not configured on this server, so it cannot answer. Your work is saved, and you can still run your code.",
     };
   };
+  // With too little verified evidence no verdict is possible, so a check reports what ran and
+  // spends no model request on a judgement that would have to be withheld.
+  const partial =
+    action === "check" && plan?.language === "python" && !ctx.dependable && !(plan.ambiguity && !clarified(state))
+      ? evidenceOnly(ctx, true)
+      : null;
+  if (partial)
+    return {
+      diagnostics: { ...diagnostics, partialVerdict: true },
+      outcome: {
+        status: "delivered",
+        kind: "check",
+        reply: {
+          ...note(partial.text, "assess"),
+          cases: partial.cases,
+          assessment: partial.assessment,
+          basis: "evidence",
+        },
+        evidence: { basis: "evidence", partialVerdict: true },
+        apply: (st) => settleAttempt(st, partial.assessment, "not_assessed"),
+      },
+    };
   if (!aiAvailable())
     return { outcome: fallback("configuration"), diagnostics };
 
