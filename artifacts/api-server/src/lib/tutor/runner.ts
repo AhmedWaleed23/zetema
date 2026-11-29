@@ -4,6 +4,7 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HARNESS } from "./runner-harness";
+import type { CheckScenario } from "./check-scenario";
 
 // Learner and model-written Python never runs in the API process. Each job gets a fresh Node child
 // that hosts Pyodide (CPython on WebAssembly) with an empty environment, the Node permission system
@@ -18,6 +19,11 @@ export type Call = {
   expected?: string;
   compare?: "exact" | "sequence" | "unordered";
   trace?: boolean;
+  observeArgument?: number;
+  classCase?: { member?: string; memberArgs?: string };
+  observeError?: boolean;
+  scenario?: CheckScenario;
+  scenarioEntry?: string;
 };
 export type RunJob = {
   code: string;
@@ -26,6 +32,7 @@ export type RunJob = {
   stepLimit?: number;
   traceRows?: number;
   scale?: { fn: string; args: string; sizes: number[] };
+  sharedInputFixtures?: { reference: string; names: string[]; attributes: string[] };
 };
 export type RunError = { type: string; message: string; line: number | null };
 export type TraceRow = {
@@ -42,6 +49,8 @@ export type CallResult = {
   returned?: string;
   returnedNone?: boolean;
   match?: boolean | null;
+  expectedError?: string;
+  operations?: string[];
   printed: string;
   printedCut?: boolean;
   steps: number;

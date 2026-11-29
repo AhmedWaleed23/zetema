@@ -2,9 +2,9 @@
 
 Every step of an AI solution can make sense while you read it. Then you close the chat, try the next problem, and wonder how anyone knew to take that first step. I started ExplainIt because I love the moment a difficult problem finally clicks. I want students to have that moment even when they ask AI for help.
 
-[Try the prototype](https://explain-it-learning-hub.replit.app) · [Watch the demo](./ExplainIt-Learning-Hub-Nov-5-00-50-32.mp4)
+[Try the earlier hosted prototype](https://explain-it-learning-hub.replit.app) · [Watch the earlier walkthrough](./ExplainIt-Learning-Hub-Nov-5-00-50-32.mp4)
 
-[Collaborator handoff for the release candidate](docs/release-candidate/README.md)
+[Python demo candidate](docs/release-candidate/PYTHON-DEMO.md) · [Collaborator handoff](docs/release-candidate/README.md)
 
 ## Why I started with explanations
 
@@ -23,7 +23,7 @@ Suppose the task is to find the largest number in a nonempty list. Two students 
 
 After the student solves it, I want to see what they can do on their own. A later exercise might ask them to read a stream of event times in any order and report the earliest one. There’s no hint connecting the exercises. Can they recognize the starting-value decision in this unfamiliar setting and explain their choice? I’d also ask which part of the first problem felt like their own discovery. Getting the answer right tells me only part of what I want to learn.
 
-The adaptive workflow is at the design stage. The branch contains the [build brief](https://github.com/AhmedWaleed23/explainit/blob/adaptive-tutor/docs/adaptive-tutor/BUILD-BRIEF.md), [examples of how the tutor should respond](https://github.com/AhmedWaleed23/explainit/blob/adaptive-tutor/docs/adaptive-tutor/ACCEPTANCE-CASES.md), and [research behind the teaching choices](https://github.com/AhmedWaleed23/explainit/blob/adaptive-tutor/docs/adaptive-tutor/RESEARCH-NOTES.md).
+The adaptive tutor now runs in a local release candidate. The first release and demo focus on Python. Algebra is a future expansion. The complete Python rehearsal and hosted verification are still open. [Build brief](docs/adaptive-tutor/BUILD-BRIEF.md) · [Acceptance cases](docs/adaptive-tutor/ACCEPTANCE-CASES.md) · [Research notes](docs/adaptive-tutor/RESEARCH-NOTES.md)
 
 ## Why I want to test what happens after the help
 
@@ -31,7 +31,7 @@ Andrew Ng said “AI chatbots are terrible for learning.” At the same summit, 
 
 In a classroom experiment with nearly 1,000 high-school math students, those who practiced with a general-purpose GPT-4 interface did better during practice, then scored about 17% lower on an unaided exam than students who practiced without AI. A tutor designed with teacher input largely closed that gap. Its students performed about as well on the unaided exam as the group that practiced without AI. That’s why I want to judge ExplainIt by what a student can work out once the help is gone. [Bastani et al., *Generative AI without guardrails can harm learning*](https://doi.org/10.1073/pnas.2422633122)
 
-## Try the current app
+## Try the earlier hosted prototype
 
 On the hosted app’s landing page, use the **Solution**, **First draft**, and **Revision** buttons to follow the walkthrough before creating an account.
 

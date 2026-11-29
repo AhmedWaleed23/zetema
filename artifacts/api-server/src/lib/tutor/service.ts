@@ -21,6 +21,7 @@ import {
   ensurePlan,
   getPlan,
   planKey,
+  caseLabel,
   planStalled,
   hasUnusableChecks,
   evidenceFloor,
@@ -37,14 +38,13 @@ import {
   type Evidence,
   type RunView,
   type TurnContext,
-  callInput,
   evidenceForModel,
   evidenceOnly,
   gatherEvidence,
   runView,
   validateTutor,
 } from "./turn";
-import { excludesHint, planHints, requestsHint, reviewHint, type HintTactic } from "./hints";
+import { excludesHint, planHints, requestsConcreteStep, requestsHint, reviewHint, reviseHint, type HintRepairReason, type HintTactic } from "./hints";
 import {
   type Branch,
   REVEAL_ONLY,
@@ -370,7 +370,8 @@ function dependable(plan: Plan | null, check: PlanCheck | null, state: State) {
     !plan ||
     !check ||
     (plan.ambiguity && !clarified(state)) ||
-    !check.referenceOk
+    !check.referenceOk ||
+    (plan.entry?.kind === "class" && !check.coverage)
   )
     return false;
   return (
@@ -428,7 +429,7 @@ function planView(planRow: PlanRow | null, state: State) {
     check = planRow.checks,
     verified = check.cases.filter((c) => c.status === "verified");
   const next = plan.steps[state.reveals.steps];
-  const example = verified.find((c) => c.source === "statement");
+  const example = verified.find((c) => c.source === "statement" && !c.scenario?.setup.length);
   const ready = {
     ...base,
     language: plan.language,
@@ -436,7 +437,7 @@ function planView(planRow: PlanRow | null, state: State) {
     canCheck: dependable(plan, check, state),
     checkedCases: verifiedInputCount(check),
     stepsAvailable:
-      check.referenceOk && state.reveals.steps < plan.steps.length,
+      check.referenceOk && !plan.missing_starter?.length && state.reveals.steps < plan.steps.length,
     nextContainsAnswer:
       !!next?.contains_answer ||
       (!!next && state.reveals.steps === plan.steps.length - 1),
@@ -447,7 +448,7 @@ function planView(planRow: PlanRow | null, state: State) {
     runTemplate:
       plan.language === "python" && plan.entry
         ? example
-          ? callInput(plan, example.args)
+          ? caseLabel(plan, example)
           : `${plan.entry.name}(${plan.entry.params.join(", ")})`
         : null,
   };
@@ -456,7 +457,7 @@ function planView(planRow: PlanRow | null, state: State) {
       ...ready,
       status: "needs_clarification" as const,
       question: plan.ambiguity.question,
-      note: `One thing in the problem is open: ${plan.ambiguity.why} You can keep working and ask about terms; attempts are not marked until it is settled.`,
+      note: "The tutor flagged a possible missing requirement. You can still run verified cases and ask questions. A final judgement waits until the requirement is clear.",
     };
   const retryable = !!planRow.owner_id && aiAvailable() && hasUnusableChecks(planRow);
   if (!check.referenceOk)
@@ -473,7 +474,11 @@ function planView(planRow: PlanRow | null, state: State) {
       status: "limited" as const,
       retryable,
       note:
-        ready.checkedCases >= 3
+        ready.checkedCases === 0
+          ? "The tutor could not verify any test inputs for this problem. Automatic judging is unavailable. You can still ask questions or use Run with your own input."
+          : plan.entry?.kind === "class" && (!check.coverage?.declared || check.coverage.missing.length)
+          ? `The verified tests cover only part of this class exercise${check.coverage?.missing.length ? ` (${check.coverage.missing.join(", ")} still need checks)` : ""}. You can see what ran while a full verdict is unavailable.`
+          : ready.checkedCases >= 3
           ? `The ${ready.checkedCases} verified test inputs all have the same expected result, which is too little to call an attempt right or wrong. Checking still shows what your code returned on them, and you can ask questions and run your code.`
           : `Only ${ready.checkedCases} distinct test inputs were verified, and a right-or-wrong judgement needs at least three. Checking still shows what your code returned on them, and you can ask questions and run your code.`,
     };
@@ -892,6 +897,8 @@ function revealSteps(
         ? "Worked steps are not ready yet: the tutor is still preparing for this problem. Try again in a moment."
         : "Worked steps are not available because the tutor could not prepare for this problem.",
     );
+  if (plan.missing_starter?.length)
+    return note("Worked steps are unavailable while the course starter code is missing.");
   if (!planRow!.checks?.referenceOk)
     return note(
       "Worked steps are not available: the tutor's own solution did not pass its checks, so it is not shown.",
@@ -1323,7 +1330,7 @@ async function modelAction(
     problem: row.problem_text,
     stepsShown: state.reveals.steps,
     fullShown: state.reveals.full,
-    noCode: state.prefs.noCode,
+    noCode: state.prefs.noCode || /\b(?:no code|without (?:any )?code|hold off on (?:the )?code|(?:do not|don't) (?:show|give|write)(?: me)? (?:any )?code)\b/i.test((request.message ?? "").replaceAll("’", "'")),
     followUp: row.kind === "followup",
     lastMove:
       lastModel?.reply?.kind === "question"
@@ -1341,7 +1348,11 @@ async function modelAction(
       (t.request?.draft ?? "").trim() === ctx.draft.trim())
     .map(t => ({ tactic: t.evidence?.hintTactic as HintTactic | undefined, text: String(t.reply.text) }));
   const hintRequested = requestsHint(action, ctx.message, priorHints.length > 0);
+  const concreteRequested = hintRequested && action === "ask" && requestsConcreteStep(ctx.message);
   const options = planHints(ctx, priorHints);
+  const offeredHints = (hints: typeof options) => concreteRequested
+    ? hints.filter(({ tactic }) => tactic === "prediction" || tactic === "contrast")
+    : hints;
   const preparedHint = (hint: typeof options[number], notice: string, noCode = false): Outcome => ({
     status: "delivered", kind: action,
     reply: { ...note(hint.text, "hint"), basis: "prepared", ...(notice ? { notice } : {}) },
@@ -1351,6 +1362,38 @@ async function modelAction(
       addHelp(st, "hint", turnId);
     },
   });
+  let attemptedHintRevision = false;
+  const reviseRejectedHint = async (hintContext: TurnContext, reason: HintRepairReason, noCode = false): Promise<Outcome | null> => {
+    if (attemptedHintRevision) return null;
+    attemptedHintRevision = true;
+    diagnostics.hintRevisionReason = reason;
+    try {
+      const text = await reviseHint(owner, hintContext, priorHints, reason);
+      if (!text) return null;
+      const revised = validateTutor({ move: "hint", text, verdict: "none" }, hintContext);
+      if (!revised.ok) {
+        diagnostics.hintRevisionValidation = revised.reasons;
+        return null;
+      }
+      const review = await reviewHint(owner, hintContext, priorHints, revised.output.text);
+      if (!review.accepted) {
+        diagnostics.hintRevisionReview = review.reason;
+        return null;
+      }
+      return {
+        status: "delivered", kind: action,
+        reply: { ...note(revised.output.text, "hint"), basis: "model" },
+        evidence: { basis: "model", hintTactic: review.tactic },
+        apply: st => {
+          if (noCode) st.prefs.noCode = true;
+          addHelp(st, "hint", turnId);
+        },
+      };
+    } catch (error) {
+      diagnostics.hintRevisionFailure = error instanceof AppError ? error.classification : "unavailable";
+      return null;
+    }
+  };
 
   const lib =
     plan && check && planRow && evidence
@@ -1466,7 +1509,7 @@ async function modelAction(
         evidence: { classification, basis: "prepared" },
         apply: (st) => addHelp(st, "explanation", turnId),
       };
-    if (((action === "hint" && untailored) || (hintRequested && !!ctx.draft.trim())) && options[0])
+    if (((action === "hint" && untailored) || hintRequested) && options[0])
       return preparedHint(options[0], `${why} Here is a practice prompt you can try.`);
     const configured = classification !== "configuration";
     return {
@@ -1527,7 +1570,7 @@ async function modelAction(
   // With too little verified evidence no verdict is possible, so a check reports what ran and
   // spends no model request on a judgement that would have to be withheld.
   const partial =
-    action === "check" && plan?.language === "python" && !ctx.dependable && !(plan.ambiguity && !clarified(state))
+    action === "check" && plan?.language === "python" && (!ctx.dependable || !!evidence?.setupError)
       ? evidenceOnly(ctx, true)
       : null;
   if (partial)
@@ -1573,7 +1616,9 @@ async function modelAction(
     if (prior.rows.length) recurringDecision = target.name;
   }
   const payload = {
-    ...(action === "hint" || action === "ask" ? { hint_options: options, previous_hints: priorHints } : {}),
+    ...(action === "hint" || action === "ask" ? {
+      hint_options: offeredHints(options), previous_hints: priorHints, specific_next_action_requested: concreteRequested,
+    } : {}),
     ...(recurringDecision ? { previously_observed_decision: recurringDecision } : {}),
     assignment: row.problem_text,
     plan: plan
@@ -1669,14 +1714,23 @@ async function modelAction(
           "invalid_output",
           {
             validationCause: valid.reasons.join(","),
+            validationPaths: valid.fields,
             model: result.model,
             usage: result.usage,
           },
         ),
       );
+      requestId = undefined;
       diagnostics.validation = valid.reasons;
-      if (hintRequested && options[0])
-        return { diagnostics, outcome: preparedHint(options[0], "Here is a practice prompt you can try.") };
+      if (hintRequested) {
+        const reasons = valid.reasons;
+        const reason = reasons.includes("reference_disclosed") || reasons.includes("hint_restates_step")
+          ? "reveals_decision" : reasons.includes("code_against_preference") ? "code_against_preference"
+            : reasons.includes("prediction_without_failing_case") ? "no_verified_case" : "invalid_proposal";
+        const revised = await reviseRejectedHint(ctx, reason);
+        if (revised) return { diagnostics, outcome: revised };
+        if (options[0]) return { diagnostics, outcome: preparedHint(options[0], "The tutor couldn't complete a tailored hint. This prepared prompt is a starting point.") };
+      }
       return { outcome: fallback("invalid_output"), diagnostics };
     }
     await finishInference(requestId, result);
@@ -1702,23 +1756,30 @@ async function modelAction(
       const allowedHints = hintContext === ctx ? options : planHints(hintContext, priorHints);
       const plainReply = out.verdict === "none" && !valid.assessment && !out.show_cases.length;
       const selectionId = /^use:\s*([a-z_]+)$/i.exec(out.text.trim())?.[1]?.toLowerCase();
-      const chosen = plainReply && out.move === "hint" &&
-        allowedHints.find(h => selectionId === h.tactic || out.text.trim() === h.text);
+      const matched = allowedHints.find(h => selectionId === h.tactic || out.text.trim() === h.text);
+      const genericChoice = concreteRequested && matched && !offeredHints(allowedHints).includes(matched);
+      const chosen = plainReply && out.move === "hint" && matched && !genericChoice ? matched : undefined;
       if (chosen) {
         out.text = chosen.text;
         hintTactic = chosen.tactic;
       } else {
+        let reason: HintRepairReason | undefined = genericChoice ? "too_vague" : "invalid_proposal";
         try {
-          if (plainReply && ["hint", "ask", "answer", "explain"].includes(out.move) && !out.text.startsWith("use:")) {
-            hintTactic = await reviewHint(owner, hintContext, priorHints, out.text) ?? undefined;
+          if (!genericChoice && plainReply && ["hint", "ask", "answer", "explain"].includes(out.move) && !out.text.startsWith("use:")) {
+            const review = await reviewHint(owner, hintContext, priorHints, out.text);
+            if (review.accepted) hintTactic = review.tactic;
+            else reason = review.reason;
           }
         } catch (error) {
           diagnostics.hintReview = error instanceof AppError ? error.classification : "unavailable";
+          reason = undefined;
         }
         if (!hintTactic) {
+          const revised = reason ? await reviseRejectedHint(hintContext, reason, out.preference === "no_code") : null;
+          if (revised) return { diagnostics, outcome: revised };
           const replacement = allowedHints[0];
           if (!replacement) return { diagnostics, outcome: fallback("invalid_output") };
-          return { diagnostics, outcome: preparedHint(replacement, "Here is a practice prompt you can try.", out.preference === "no_code") };
+          return { diagnostics, outcome: preparedHint(replacement, "The tutor couldn't complete a tailored hint. This prepared prompt is a starting point.", out.preference === "no_code") };
         }
       }
       out.move = "hint";
@@ -1824,6 +1885,10 @@ async function modelAction(
         ? error
         : new AppError(503, "Tutor model unavailable.", "unknown");
     diagnostics.modelMs = Date.now() - modelBegan;
+    if (hintRequested && e.classification === "invalid_output") {
+      const revised = await reviseRejectedHint(ctx, "invalid_proposal");
+      if (revised) return { diagnostics, outcome: revised };
+    }
     return {
       outcome: fallback(e.classification, e.diagnostics.retryAfter),
       diagnostics,
@@ -1841,7 +1906,7 @@ function evidenceCase(
   if (!c || !r) return null;
   return {
     id,
-    input: callInput(plan, c.args),
+    input: caseLabel(plan, c),
     expected: c.expected,
     returned: r.status === "ok" ? (r.returned ?? null) : null,
     printed: r.printed || null,

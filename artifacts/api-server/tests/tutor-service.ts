@@ -36,8 +36,8 @@ import {
 const run = `tutor-check-${randomUUID()}`;
 const learners: string[] = [];
 type Handler = (data: any) => unknown;
-const handlers: { plan?: Handler; tutor?: Handler; follow?: Handler; hintReview?: Handler } = {};
-const calls = { plan: 0, tutor: 0, follow: 0, hintReview: 0 };
+const handlers: { plan?: Handler; tutor?: Handler; follow?: Handler; hintReview?: Handler; clarification?: Handler; repair?: Handler; hintRevision?: Handler } = {};
+const calls = { plan: 0, tutor: 0, follow: 0, hintReview: 0, clarification: 0, repair: 0, hintRevision: 0 };
 const tutorPayloads: any[] = [];
 const nativeFetch = globalThis.fetch;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -73,7 +73,10 @@ function installProvider() {
         ? "tutor"
         : system.startsWith("You propose one follow-up")
           ? "follow"
-          : system.startsWith("You review a proposed tutoring hint") ? "hintReview" : null;
+          : system.startsWith("You review a proposed tutoring hint") ? "hintReview"
+            : system.startsWith("Review whether an assistant needs to interrupt") ? "clarification"
+              : system.startsWith("Repair the generated Python checks") ? "repair"
+                : system.startsWith("Revise a tutoring hint") ? "hintRevision" : null;
     if (!kind) throw new Error(`unexpected prompt: ${system.slice(0, 40)}`);
     calls[kind]++;
     if (kind === "tutor") tutorPayloads.push(data);
@@ -84,7 +87,8 @@ function installProvider() {
           ? scriptedTutor(data)
           : kind === "hintReview"
             ? { verdict: "useful", tactic: "prediction", learner_still_decides: "which change to make" }
-            : scriptedFollowUp(data);
+            : kind === "clarification" ? { verdict: "missing_requirement" }
+              : kind === "repair" || kind === "hintRevision" ? {} : scriptedFollowUp(data);
     const output = await (handlers[kind] ? handlers[kind]!(data) : fallback);
     if (output instanceof Response) return output;
     if (typeof output === "string")
@@ -291,6 +295,90 @@ async function intake() {
     5,
     "the clarified version is checked on its own cases",
   );
+}
+
+async function falseClarification() {
+  const owner = await learner();
+  const original = exercise("boundary");
+  const before = calls.clarification;
+  handlers.plan = () => ({
+    ...original.plan,
+    ambiguity: { question: "What does the specified output represent?", why: "The statement already describes it." },
+  });
+  handlers.clarification = () => ({ verdict: "already_specified_or_irrelevant" });
+  try {
+    const submission = await confirmSubmission(owner, `${original.text}\nUse the output as described above.`);
+    const session = await ready(owner, (await startSession(owner, { submissionId: submission.id })).id);
+    assert.equal(calls.clarification - before, 1);
+    assert.equal(session.plan.status, "ready");
+    assert.equal(session.plan.question, null);
+    assert.equal(session.plan.canCheck, true);
+  } finally {
+    delete handlers.plan;
+    delete handlers.clarification;
+  }
+}
+
+async function classScenarioRepair() {
+  const owner = await learner();
+  const reference = `class Meter:
+    def __init__(self, start): self.level = start
+    def add(self, amount): self.level += amount
+    def __str__(self): return str(self.level)`;
+  const oracle = `class Meter:
+    def __init__(self, start): self.moves = [start]
+    def add(self, amount): self.moves.append(amount)
+    def __str__(self): return str(sum(self.moves))`;
+  const required_operations = ["Meter", "add", "__str__"];
+  const cases = [1, 2, 5].map((start) => ({
+    source: "derived", purpose: "Check the updated value",
+    scenario: { setup: [`m = Meter(${start})`, "m.add(3)"], observe: "str(m)",
+      expectation: { kind: "text", value: String(start + 3) } },
+  }));
+  const plan = { ...exercise("boundary").plan, constraints: [], scaling: null,
+    entry: { name: "Meter", kind: "class", params: ["start"] }, reference, oracle,
+    required_operations, cases: cases.slice(0, 1) };
+  handlers.plan = () => plan;
+  handlers.repair = () => ({ cases, required_operations });
+  const before = calls.repair;
+  try {
+    const submission = await confirmSubmission(owner, "Implement Meter(start), add(amount) and __str__ for the current level.");
+    const session = await ready(owner, (await startSession(owner, { submissionId: submission.id })).id);
+    assert.equal(calls.repair - before, 1);
+    assert.equal(session.plan.status, "ready");
+    assert.equal(session.plan.checkedCases, 3);
+    assert.equal(session.plan.canCheck, true);
+
+    handlers.plan = () => ({ ...plan, missing_starter: ["BaseMeter"], cases: [] });
+    const dependentOwner = await learner();
+    const dependent = await confirmSubmission(dependentOwner, "Implement Meter(start) by extending the BaseMeter shown in class.");
+    const pending = await ready(dependentOwner, (await startSession(dependentOwner, { submissionId: dependent.id })).id);
+    assert.equal(calls.repair - before, 1, "missing starter code does not trigger speculative repair");
+    assert.equal(pending.plan.status, "needs_clarification");
+    assert.match(pending.plan.question ?? "", /BaseMeter/);
+    assert.equal(pending.plan.stepsAvailable, false);
+    const turnCount = calls.tutor;
+    const checked = await act(dependentOwner, pending, "check", { draft: reference, keepBudget: true });
+    assert.equal(calls.tutor, turnCount, "checking with zero verified tests spends no model request");
+    assert.equal(last(checked).reply?.assessment?.verdict, "none");
+    assert.match(last(checked).reply?.text ?? "", /No test inputs could be verified/);
+
+    const retryOwner = await learner();
+    handlers.plan = () => ({ ...plan, required_operations: [...required_operations, "reset"] });
+    handlers.repair = () => ({ cases: [], required_operations });
+    const retrySubmission = await confirmSubmission(retryOwner, "Implement Meter(start), add(amount), reset() and __str__ for the current level.");
+    const limited = await ready(retryOwner, (await startSession(retryOwner, { submissionId: retrySubmission.id })).id);
+    assert.equal(limited.plan.status, "limited");
+    assert.equal(limited.plan.checkedCases, 1);
+    await freeBudget(retryOwner);
+    handlers.plan = () => ({ ...plan, cases: [] });
+    const retried = await ready(retryOwner, (await retryPlan(retryOwner, limited.id)).id);
+    assert.equal(retried.plan.status, "limited");
+    assert.equal(retried.plan.checkedCases, 1, "a weaker retry cannot erase usable evidence");
+  } finally {
+    delete handlers.plan;
+    delete handlers.repair;
+  }
 }
 
 async function recoverLimitedPlan() {
@@ -992,6 +1080,92 @@ async function protectedHints() {
   }
 }
 
+async function hintRevision() {
+  const owner = await learner();
+  const session = await open(owner, "boundary");
+  const priorEnv = { NODE_ENV: process.env.NODE_ENV, HARNESS_HOST: process.env.HARNESS_HOST,
+    EXPLAINIT_LOCAL_UNCAPPED_INFERENCE: process.env.EXPLAINIT_LOCAL_UNCAPPED_INFERENCE };
+  Object.assign(process.env, { NODE_ENV: "development", HARNESS_HOST: "127.0.0.1", EXPLAINIT_LOCAL_UNCAPPED_INFERENCE: "1" });
+  const concrete = "Imagine three items, all marked with the target. Which positions would you expect someone to report?";
+  const ask = "Give me one concrete next thing to try. Don't tell me which change to make. Hold off on code.";
+  try {
+    const initialCalls = calls.hintRevision;
+    handlers.tutor = data => ({ ...scriptedTutor(data), move: "predict", text: "Predict the result on this input.", verdict: "none", show_cases: ["c99"] });
+    handlers.hintRevision = data => {
+      assert.equal(data.reason, "no_verified_case");
+      assert.match(data.guidance, /hypothetical/);
+      return { hint: concrete };
+    };
+    handlers.hintReview = () => ({ verdict: "useful", tactic: "prediction", learner_still_decides: "what positions count" });
+    const repaired = await act(owner, session, "ask", { message: ask });
+    assert.equal(calls.hintRevision - initialCalls, 1);
+    assert.equal(last(repaired).reply?.text, concrete);
+    assert.equal(last(repaired).reply?.basis, "model");
+    assert.deepEqual(last(repaired).reply?.cases, []);
+
+    const fresh = await startSession(owner, { restartOf: session.id });
+    handlers.tutor = data => ({ ...scriptedTutor(data), move: "hint", text: "What do you think?", verdict: "none", show_cases: [] });
+    handlers.hintReview = () => ({ verdict: "too_vague", tactic: "subgoal", learner_still_decides: "" });
+    handlers.hintRevision = data => {
+      assert.equal(data.reason, "too_vague");
+      assert.match(data.guidance, /specific action/);
+      return { hint: "Think about the problem again." };
+    };
+    const fallback = await act(owner, fresh, "ask", { message: ask });
+    assert.equal(calls.hintRevision - initialCalls, 2, "the second rejection cannot start another revision");
+    assert.equal(last(fallback).reply?.basis, "prepared");
+    assert.doesNotMatch(last(fallback).reply?.text ?? "", /Think about the problem again/);
+
+    const another = await startSession(owner, { restartOf: session.id });
+    handlers.tutor = data => {
+      assert.equal(data.specific_next_action_requested, true);
+      assert.ok(data.hint_options.every((hint: { tactic: string }) => ["prediction", "contrast"].includes(hint.tactic)));
+      return { ...scriptedTutor(data), move: "hint", text: "use: subgoal", verdict: "none", show_cases: [] };
+    };
+    handlers.hintRevision = data => {
+      assert.equal(data.reason, "too_vague");
+      return { hint: concrete };
+    };
+    handlers.hintReview = () => ({ verdict: "useful", tactic: "prediction", learner_still_decides: "which positions count" });
+    const tailored = await act(owner, another, "ask", { message: "Point me to one doable step without solving it." });
+    assert.equal(calls.hintRevision - initialCalls, 3);
+    assert.equal(last(tailored).reply?.text, concrete, "a general prepared prompt cannot skip the requested tailored action");
+  } finally {
+    delete handlers.tutor;
+    delete handlers.hintRevision;
+    delete handlers.hintReview;
+    for (const [key, value] of Object.entries(priorEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+async function hintRevisionAtLimit() {
+  const owner = await learner();
+  const session = await open(owner, "boundary");
+  const previous = process.env.EXPLAINIT_LOCAL_UNCAPPED_INFERENCE;
+  process.env.EXPLAINIT_LOCAL_UNCAPPED_INFERENCE = "0";
+  try {
+    const before = { ...calls };
+    const rejected = "Think about it some more.";
+    handlers.tutor = data => ({ ...scriptedTutor(data), move: "hint", text: rejected, verdict: "none", show_cases: [] });
+    handlers.hintReview = () => ({ verdict: "too_vague", tactic: "subgoal", learner_still_decides: "" });
+    const result = await act(owner, session, "ask", { message: "Point me to one doable step without solving it." });
+    assert.equal(calls.tutor - before.tutor, 1);
+    assert.equal(calls.hintReview - before.hintReview, 1);
+    assert.equal(calls.hintRevision - before.hintRevision, 0, "the two-request limit blocks another call");
+    assert.equal(last(result).status, "delivered");
+    assert.equal(last(result).reply?.basis, "prepared");
+    assert.notEqual(last(result).reply?.text, rejected);
+  } finally {
+    delete handlers.tutor;
+    delete handlers.hintReview;
+    if (previous === undefined) delete process.env.EXPLAINIT_LOCAL_UNCAPPED_INFERENCE;
+    else process.env.EXPLAINIT_LOCAL_UNCAPPED_INFERENCE = previous;
+  }
+}
+
 async function recurringHint() {
   const owner = await learner();
   const boundary = exercise("boundary");
@@ -1517,6 +1691,8 @@ async function main() {
   installProvider();
   const groups: [string, () => Promise<void>][] = [
     ["intake and preparation", intake],
+    ["false clarification", falseClarification],
+    ["class scenario repair", classScenarioRepair],
     ["typed reveals", typedReveals],
     ["retry a limited plan", recoverLimitedPlan],
     ["workspace actions", actions],
@@ -1528,6 +1704,8 @@ async function main() {
     ["skill timeline", skillTimeline],
     ["recurring hint", recurringHint],
     ["protected hints", protectedHints],
+    ["hint revision", hintRevision],
+    ["hint revision at the request limit", hintRevisionAtLimit],
     ["older sessions", legacy],
     ["no model configured", withoutModel],
   ];

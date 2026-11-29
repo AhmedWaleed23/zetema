@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { checkPlan, planOutputSchema, type Plan } from "../src/lib/tutor/plan";
+import { checkPlan, evidenceFloor, planOutputSchema, type Plan } from "../src/lib/tutor/plan";
 import {
   gatherEvidence,
   validateTutor,
@@ -9,7 +9,7 @@ import {
   type TutorOutput,
 } from "../src/lib/tutor/turn";
 import { variantDefects } from "../src/lib/tutor/followup";
-import { planHints } from "../src/lib/tutor/hints";
+import { planHints, requestsHint } from "../src/lib/tutor/hints";
 import { REVIEWED_PLANS } from "../src/lib/tutor/reviewed";
 import { EXERCISES, FOLLOW_UPS, exercise } from "./fixtures/exercises";
 
@@ -75,8 +75,51 @@ const out = (over: Partial<TutorOutput>): TutorOutput => ({
   ...over,
 });
 
+async function checkOutputContracts(example: Plan) {
+  const testCase = (args: string, expected: string) => ({ args, expected, source: "derived" as const, purpose: "regression" });
+  const mutation = {
+    ...example, constraints: [], scaling: null, ambiguity: null,
+    entry: { name: "sortRange", params: ["values", "low", "high"], observe_argument: 0 },
+    reference: "def sortRange(values, low, high):\n    values[low:high+1] = sorted(values[low:high+1])",
+    oracle: "def sortRange(values, low, high):\n    for end in range(high, low, -1):\n        for i in range(low, end):\n            if values[i] > values[i + 1]:\n                values[i], values[i + 1] = values[i + 1], values[i]",
+    cases: [
+      testCase("([6, 4, 1], 0, 2)", "[1, 4, 6]"),
+      testCase("([8, 2, 3, 1, 9], 1, 3)", "[8, 1, 2, 3, 9]"),
+      testCase("([2, 2, -1, 2], 0, 3)", "[-1, 2, 2, 2]"),
+    ],
+  } satisfies Plan;
+  const oldCheck = await checkPlan({ ...mutation, entry: { name: "sortRange", params: mutation.entry.params } });
+  assert.equal(evidenceFloor(oldCheck).inputs, 0, "the old return-only contract discarded every in-place case");
+  const checked = await checkPlan(mutation);
+  assert.equal(evidenceFloor(checked).inputs, 3);
+  assert.equal((await gatherEvidence("mutation", mutation, checked, mutation.reference)).passed, 3);
+  const copy = "def sortRange(values, low, high):\n    return sorted(values[low:high+1])";
+  assert.equal((await gatherEvidence("mutation", mutation, checked, copy)).passed, 0);
+
+  const fixture = "class Quantity:\n    def __init__(self, value):\n        self.value = value\n";
+  const model = {
+    ...example, constraints: [], scaling: null, ambiguity: null,
+    entry: { name: "Meter", params: ["quantity"], kind: "class" },
+    reference: fixture + "class Meter:\n    def __init__(self, quantity):\n        if not isinstance(quantity, Quantity):\n            raise TypeError('quantity required')\n        self.quantity = quantity\n    def adjusted(self, offset):\n        return self.quantity.value + offset",
+    oracle: fixture + "class Meter:\n    def __init__(self, quantity):\n        if isinstance(quantity, Quantity):\n            self.base = quantity.value\n        else:\n            raise TypeError('quantity required')\n    def adjusted(self, offset):\n        return sum([self.base, offset])",
+    cases: [
+      { ...testCase("(Quantity(3),)", "8"), member: "adjusted", member_args: "(5,)" },
+      { ...testCase("(Quantity(3),)", "-2"), member: "adjusted", member_args: "(-5,)" },
+      { ...testCase("(0,)", "('TypeError', 'quantity required')"), observe_error: true },
+    ],
+  } satisfies Plan;
+  const classCheck = await checkPlan(model);
+  assert.equal(evidenceFloor(classCheck).inputs, 3, "method arguments distinguish cases on the same constructor input");
+  assert.equal((await gatherEvidence("class", model, classCheck, model.reference)).passed, 3);
+  const incorrect = model.reference.replace("return self.quantity.value + offset", "return self.quantity.value");
+  assert.equal((await gatherEvidence("class", model, classCheck, incorrect)).passed, 1);
+  const missing = "def other(quantity):\n    return 8";
+  assert.equal((await gatherEvidence("class", model, classCheck, missing)).entryFound, false);
+}
+
 async function main() {
   const example = exercise("boundary").plan;
+  await checkOutputContracts(example);
   const source = [
     { indent: 0, text: "def f(x):" },
     { indent: 1, text: "if x:" },
@@ -264,6 +307,27 @@ async function main() {
       { ...bCheck.cases[0]!, id: "several", status: "verified", args: "([1,2],4)", source: "derived", purpose: "several ways to make the target" },
     ] },
   });
+  const hintRequests: [string, boolean][] = [
+    ["Give me one concrete pair of inputs to trace.", true],
+    ["Can you suggest a small example for me to try?", true],
+    ["Give me one concrete next thing to try. Don't tell me which change to make.", true],
+    ["What’s one thing I could try next on this equation? Leave the choice of method to me.", true],
+    ["Point me to one doable step without solving it.", true],
+    ["Suggest a specific action for me to test on this draft.", true],
+    ["Give me one case to try but no hints.", false],
+    ["Point me to a small next step. Only answer whether the syntax is valid.", false],
+    ["Show me the full solution to try.", false],
+    ["Show me the next worked step.", false],
+    ["What should I do next?", false],
+  ];
+  for (const [message, expected] of hintRequests) assert.equal(requestsHint("ask", message), expected, message);
+  assert.equal(requestsHint("hint", ""), true);
+  assert.equal(requestsHint("check", "Give me one concrete next thing to try."), false);
+  const shortHintContext = ctx(mid, "", { action: "ask", noCode: true });
+  const shortHint = { move: "hint", text: "Try one item by hand. What result should you see?" };
+  assert.equal(validateTutor(shortHint, shortHintContext).ok, true);
+  assert.equal(validateTutor({ ...shortHint, verdict: "solved" }, shortHintContext).ok, false);
+  assert.equal(validateTutor(shortHint, ctx(mid, "")).ok, false);
   assert.match(planHints(coinContext, [])[0]!.text, /\[1,2\],4/, "first hints prefer a decision over a stated base case");
   const reasons = (raw: unknown, c: TurnContext) => {
     const v = validateTutor(raw, c);
