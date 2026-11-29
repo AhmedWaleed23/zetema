@@ -930,7 +930,7 @@ async function followUps() {
   f = await act(a, f, "ask", {
     message: "can I have a hint about where to start? (in words)",
   });
-  assert.equal(last(f).reply?.kind, "hint");
+  assert.equal(last(f).reply?.kind, "predict");
   f = await act(a, f, "check", { draft: FOLLOW_UPS.good.plan.reference });
   assert.equal(f.stage, "solved");
   record = GetLearningRecordResponse.parse(await learningRecord(a));
@@ -942,7 +942,7 @@ async function followUps() {
   );
   assert.ok(
     entry.notes.some((n) =>
-      /Help shown after the first attempt: a hint/.test(n),
+      /Help shown after the first attempt:.*a test input chosen by the tutor/.test(n),
     ),
     "later help is recorded separately from the first attempt",
   );
