@@ -888,13 +888,14 @@ async function followUps() {
     false,
     "the record holds back what the new problem is for until its first attempt",
   );
-  // E06: a failed hint request is not help; the retried one is.
+  // E06: a failed factual question has no prepared fallback and leaves the first attempt unaided.
   handlers.tutor = () =>
     Response.json({ error: { message: "Upstream error" } }, { status: 502 });
-  const hintId = randomUUID();
+  const questionId = randomUUID();
+  const factualQuestion = "Is x = 0 valid Python? Only answer that.";
   f = await act(a, f, "ask", {
-    message: "can I have a hint about where to start? (in words)",
-    turnId: hintId,
+    message: factualQuestion,
+    turnId: questionId,
   });
   assert.equal(last(f).status, "retryable");
   handlers.tutor = undefined;
@@ -917,15 +918,19 @@ async function followUps() {
   assert.deepEqual(seenBeforeReply[0].helpBefore, []);
   assert.equal(last(f).reply?.assessment?.output, "failed");
   f = await act(a, f, "ask", {
-    message: "can I have a hint about where to start? (in words)",
-    turnId: hintId,
+    message: factualQuestion,
+    turnId: questionId,
   });
   assert.equal(
-    f.turns.filter((t) => t.id === hintId).length,
+    f.turns.filter((t) => t.id === questionId).length,
     1,
     "the retry is the same turn",
   );
-  assert.equal(f.turns.find((t) => t.id === hintId)!.status, "delivered");
+  assert.equal(f.turns.find((t) => t.id === questionId)!.status, "delivered");
+  f = await act(a, f, "ask", {
+    message: "can I have a hint about where to start? (in words)",
+  });
+  assert.equal(last(f).reply?.kind, "hint");
   f = await act(a, f, "check", { draft: FOLLOW_UPS.good.plan.reference });
   assert.equal(f.stage, "solved");
   record = GetLearningRecordResponse.parse(await learningRecord(a));
