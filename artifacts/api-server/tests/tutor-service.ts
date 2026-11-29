@@ -839,8 +839,9 @@ async function evidence() {
     "a trace of the student's own run is available",
   );
   t = await act(b, t, "check", { draft: exercise("debug").drafts.fragment! });
-  assert.equal(last(t).reply?.assessment?.verdict ?? "none", "none");
-  assert.match(last(t).reply!.text, /Nothing could be run|error before/);
+  assert.equal(last(t).reply?.assessment?.verdict, "none");
+  assert.equal(last(t).reply?.assessment?.output, "not_run");
+  assert.match(last(t).reply?.text ?? "", /before any test could run\. NameError:/);
 }
 
 async function followUps() {
