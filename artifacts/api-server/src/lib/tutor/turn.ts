@@ -13,6 +13,7 @@ import {
   type PlanCheck,
   SCALE_STEP_LIMIT,
   caseCalls,
+  caseLabel,
   growth,
   growthVerdict,
   timeBound,
@@ -38,6 +39,7 @@ Rules:
 - Honor the scope the student set before anything else. "Just tell me X" means only X. A standing preference such as no code stays until they change it.
 - Before hinting, identify what the draft already establishes and the decision the learner wants to make next. Never spell out that decision, even as a leading question. Pick a concrete experiment that helps the learner reach it. For a second hint read previous_hints and change the teaching approach, not just the wording.
 - For a hint you may select a suitable entry in hint_options by returning move "hint" and text "use:" followed by its tactic. Prefer that option when it directly advances the learner's request. If the options are too generic, write one tailored hint for independent review. Do not expose private decision labels. A bounded factual question still receives an answer.
+- When specific_next_action_requested is true, give one grounded action: name the particular quantity, line, example input or comparison to try. Avoid sending the learner away to pick an example themselves. If they reserve a decision, give them material to think with while leaving the rule for choosing to them.
 - The app handles direct requests for worked steps. If the student wants a reveal and the request reached you, explain how to use the worked-step controls or ask how much they want to see.
 - Growth samples measure Python steps on a few inputs. They do not measure space or prove asymptotic complexity. Explain a claimed space bound from the data structures in the current code.
 - Never state an output, a failing input or a trace that is not in the evidence. Never claim you ran anything; the app runs code and shows results.
@@ -47,6 +49,7 @@ Rules:
 - A pending prediction can span turns. If the student asks a separate question, answer only that question. Keep the prediction result private until they offer a prediction.
 - When independent_practice is true, never mention an earlier problem or name the skill being practised.
 - If the plan is missing or not dependable, answer what you can and do not give a verdict.
+- If the learner asks for an input to trace and there is no verified case to display, offer one small hypothetical input in plain words. Use move hint and leave show_cases empty. Ask for a prediction without giving the expected result or the repair.
 
 Return JSON only:
 move; text (what the student reads, at most 6 sentences, plain words);
@@ -135,13 +138,6 @@ const describeError = (
   e
     ? `${e.type}: ${e.message}${e.line ? ` (line ${e.line} of your code)` : ""}`
     : null;
-export function callInput(plan: Plan, args: string) {
-  const inner = args
-    .trim()
-    .replace(/^\(([\s\S]*)\)$/, "$1")
-    .replace(/,\s*$/, "");
-  return `${plan.entry?.name ?? "f"}(${inner})`;
-}
 export function caseView(
   plan: Plan,
   check: PlanCheck,
@@ -152,7 +148,7 @@ export function caseView(
   const c = check.cases.find((x) => x.id === id && x.status === "verified"),
     r = evidence.results.find((x) => x.id === id);
   if (!c || !r) return null;
-  const input = callInput(plan, c.args);
+  const input = caseLabel(plan, c);
   if (hide)
     return {
       id,
@@ -276,7 +272,7 @@ export async function gatherEvidence(
   if (plan.language !== "python")
     return none("This task is not a Python program, so nothing was run.");
   if (!draft.trim()) return none("The draft is empty.");
-  const key = createHash("sha256").update(`${planId}\n${draft}`).digest("hex");
+  const key = createHash("sha256").update(`${planId}\n${check.checkedAt}\n${draft}`).digest("hex");
   const hit = cache.get(key);
   if (hit) return hit;
   const verified = check.executable
@@ -328,7 +324,7 @@ export async function gatherEvidence(
         : !plan.entry
           ? null
           : !entryFound
-            ? `No callable function named ${plan.entry.name} was found in the draft.`
+            ? `No ${plan.entry.kind === "class" ? "class" : "callable function"} named ${plan.entry.name} was found in the draft.`
             : !verified.length
               ? "No independently checked test inputs are available for this problem."
               : null,
@@ -357,7 +353,7 @@ export function evidenceForModel(plan: Plan, check: PlanCheck, e: Evidence) {
     const c = check.cases.find((x) => x.id === r.id)!;
     return {
       id: r.id,
-      input: callInput(plan, c.args),
+      input: caseLabel(plan, c),
       expected: c.expected,
       purpose: c.purpose,
       returned: r.status === "ok" ? r.returned : null,
@@ -374,14 +370,15 @@ export function evidenceForModel(plan: Plan, check: PlanCheck, e: Evidence) {
     entry_function_found: e.entryFound,
     cases_run: e.total,
     cases_passed: e.passed,
+    observed_argument_after_call: plan.entry?.observe_argument ?? null,
     failing_cases: e.failing.slice(0, 3).map(brief),
     a_passing_case: e.results
       .filter((r) => r.match === true)
       .slice(0, 1)
-      .map((r) => ({
-        id: r.id,
-        input: callInput(plan, check.cases.find((x) => x.id === r.id)!.args),
-      })),
+      .map((r) => {
+        const c = check.cases.find((x) => x.id === r.id)!;
+        return { id: r.id, input: caseLabel(plan, c) };
+      }),
     returns_nothing_but_prints: e.results.some(
       (r) => r.returnedNone && !!r.printed,
     ),
@@ -442,7 +439,7 @@ export type Validated =
       solved: boolean;
       assessment: Assessment | null;
     }
-  | { ok: false; reasons: string[] };
+  | { ok: false; reasons: string[]; fields?: string[] };
 export type Assessment = {
   output: "passed" | "failed" | "not_run";
   passed: number;
@@ -455,8 +452,34 @@ export type Assessment = {
 
 // A schema-valid reply can still overreach, spoil the discovery or contradict what running the code showed.
 export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
-  const parsed = tutorSchema.safeParse(raw);
-  if (!parsed.success) return { ok: false, reasons: ["schema"] };
+  // Case IDs are optional display metadata. Only the execution evidence can authorize one.
+  if (raw && typeof raw === "object" && !Array.isArray(raw) && "show_cases" in raw) {
+    const mayShow = "move" in raw && (raw.move === "assess" || raw.move === "predict");
+    const executed = new Set(ctx.evidence?.results.map((result) => result.id));
+    const verified = new Set(ctx.check?.cases.filter((test) => test.status === "verified").map((test) => test.id));
+    const candidates = mayShow && Array.isArray(raw.show_cases) ? raw.show_cases : [];
+    raw = { ...raw, show_cases: [...new Set(candidates.filter((id): id is string =>
+      typeof id === "string" && id.length <= 12 && verified.has(id) && executed.has(id),
+    ))].slice(0, 2) };
+  }
+  let parsed = tutorSchema.safeParse(raw);
+  if (!parsed.success && ["ask", "hint", "explain"].includes(ctx.action)) {
+    // Provider responses occasionally omit unused fields. Recover conversational text only;
+    // assessments, code execution, predictions and claims still require the complete schema.
+    const message = tutorSchema.pick({ move: true, text: true, verdict: true })
+      .partial({ verdict: true }).strip().safeParse(raw);
+    if (message.success && ["answer", "explain", "hint", "ask"].includes(message.data.move) &&
+        (message.data.verdict === undefined || message.data.verdict === "none")) {
+      parsed = tutorSchema.safeParse({
+        move: message.data.move, text: message.data.text,
+        scope: "", quote: "", show_cases: [], run_input: "", verdict: "none",
+        constraints_met: "not_assessed", idea: "not_assessed", decision: "",
+        decision_basis: "none", preference: "none", claim_returned: "", claim_intended: "",
+      });
+    }
+  }
+  if (!parsed.success) return { ok: false, reasons: ["schema"],
+    fields: parsed.error.issues.map((issue) => `${issue.path.join(".")}:${issue.code}`).slice(0, 12) };
   const out = parsed.data,
     reasons: string[] = [],
     e = ctx.evidence,
@@ -641,7 +664,21 @@ export function evidenceOnly(
         basis: "executed",
       },
     };
-  if (!e.ran) return null;
+  if (!e.ran) {
+    if (!limited) return null;
+    const message = e.setupError ? `The draft stopped before any test could run. ${e.setupError}` :
+      !ctx.check.cases.some((test) => test.status === "verified")
+      ? "No test inputs could be verified for this problem. Use Run to try a specific input."
+      : (e.reason ?? "The verified tests could not run on this draft.");
+    return {
+      text: message,
+      cases: [],
+      assessment: {
+        output: "not_run", passed: 0, total: 0, constraints: "not_assessed",
+        constraintsBasis: "none", verdict: "none", basis: "executed",
+      },
+    };
+  }
   const failing = e.failing[0],
     shown = failing ? caseView(plan, ctx.check, e, failing.id!, false) : null;
   const limit = timeBound(plan);
@@ -652,7 +689,7 @@ export function evidenceOnly(
       : ` The assignment also has this limit: "${limit.text.replace(/\.$/, "")}". That was not judged here.`;
   const text = failing
     ? `Your code was run on ${e.total} checked inputs and matched ${e.passed}. Here is one it did not match.${growthNote}`
-    : `Your code was run on ${e.total} checked inputs and matched all of them.${growthNote} Whether the method is right in general was not judged, because ${limited ? "too few inputs could be verified for this problem to call an attempt right or wrong" : "the tutor model did not give a usable reply"}.`;
+    : `Your code was run on ${e.total} checked inputs and matched all of them.${growthNote} ${limited ? "The verified tests cover only part of the assignment, so there is no full verdict yet." : "The tutor model did not give a usable reply for a full verdict."}`;
   return {
     text,
     cases: shown ? [shown] : [],

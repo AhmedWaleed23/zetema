@@ -5,17 +5,17 @@ export const ACTION_LABEL: Record<TutorTurnInputAction, string> = {
   ask: "A question", explain: "Explain this", hint: "Give me a hint", check: "Check my attempt", run: "Run", step: "Show one step", all_steps: "Show all remaining steps", why: "Why does this step work?",
 };
 const Row = ({ label, children, mono = true }: { label: string; children: React.ReactNode; mono?: boolean }) => (
-  <div className="ws-row"><dt>{label}</dt><dd className={mono ? "font-mono" : ""}>{children}</dd></div>
+  <div className="ws-row"><dt>{label}</dt><dd className={mono ? "font-mono whitespace-pre-wrap" : ""}>{children}</dd></div>
 );
 
 function CaseView({ c }: { c: TutorCase }) {
   return (
     <dl className="ws-case" data-testid={`case-${c.outcome}`}>
       <Row label="Input">{c.input}</Row>
-      {c.outcome === "hidden" ? <Row label="Returned" mono={false}><span className="text-muted-foreground">your prediction?</span></Row> : (
+      {c.outcome === "hidden" ? <Row label="Observed" mono={false}><span className="text-muted-foreground">your prediction?</span></Row> : (
         <>
           <Row label="Expected">{c.expected}</Row>
-          <Row label="Returned">{c.returned ?? (c.error ? "nothing (error)" : c.outcome === "stopped" ? "nothing (stopped)" : "None")}
+          <Row label="Observed">{c.returned ?? (c.error ? "nothing (error)" : c.outcome === "stopped" ? "nothing (stopped)" : "None")}
             <span className={`ml-2 font-sans text-xs ${c.outcome === "match" ? "text-success" : "text-warn"}`}>{c.outcome === "match" ? "matches" : c.outcome === "mismatch" ? "does not match" : c.outcome === "stopped" ? "stopped after too many steps" : "error"}</span></Row>
           {c.printed && <Row label="Printed">{c.printed}</Row>}
           {c.error && <Row label="Error">{c.error}</Row>}
