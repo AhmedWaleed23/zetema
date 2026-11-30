@@ -513,12 +513,28 @@ async function main() {
     null,
     "a question gets no evidence dump",
   );
+  // Every checked input passing, with the stated time limit measured, is accepted without model prose.
   const allPass = evidenceOnly(ctx(two, boundary.drafts.twoSearches!));
   assert.ok(
     allPass &&
-      allPass.assessment.verdict === "none" &&
-      /was not judged/.test(allPass.text),
-    "passing runs alone are not a solved verdict",
+      allPass.assessment.verdict === "solved" &&
+      allPass.assessment.constraints === "met" &&
+      allPass.assessment.constraintsBasis === "measured",
+    "passing runs with every stated requirement covered are accepted",
+  );
+  // A stated requirement that running code cannot show keeps acceptance back and is named.
+  const ruled = evidenceOnly(ctx(two, boundary.drafts.twoSearches!, {
+    plan: { ...boundary.plan, constraints: [...boundary.plan.constraints,
+      { text: "Do not import any module.", kind: "rule", source: "stated", bound: "none" }] },
+  }));
+  assert.ok(
+    ruled && ruled.assessment.verdict === "none" && /Do not import any module/.test(ruled.text) && /not judged/.test(ruled.text),
+    "an unchecked stated requirement is not accepted on passing runs alone",
+  );
+  assert.equal(
+    evidenceOnly(ctx(two, boundary.drafts.twoSearches!, { dependable: false }), true)?.assessment.verdict,
+    "none",
+    "a plan below the evidence floor gives no verdict",
   );
 
   // E02: defective follow-up proposals are caught before a student sees them.
