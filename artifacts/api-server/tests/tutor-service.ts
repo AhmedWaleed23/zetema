@@ -1259,10 +1259,15 @@ async function preparationRecovery() {
         { args: "((0,),)", expected: "0", source: "derived", purpose: "a single zero" },
         { args: "((-2, 2),)", expected: "0", source: "derived", purpose: "values that cancel" },
       ] });
-    s = await openText(f, "Write total(values) that returns the sum of a tuple of numbers and raises ValueError('no values') for an empty tuple.");
+    s = await openText(f, "Write total(values) that returns the sum of a tuple of numbers and raises a ValueError for an empty tuple.");
     assert.equal(calls.repair - repairsSoFar, 0);
     assert.equal(s.plan.status, "ready");
     assert.equal(s.plan.checkedCases, 6);
+    // The assignment quotes no message, so a student's own wording of the error is not held against them.
+    s = await act(f, s, "check", { draft: "def total(values):\n    if not values:\n        raise ValueError('nothing to add')\n    return sum(values)\n" });
+    assert.equal(last(s).reply?.assessment?.output, "passed");
+    s = await act(f, s, "check", { draft: "def total(values):\n    if not values:\n        raise KeyError('nothing to add')\n    return sum(values)\n" });
+    assert.equal(last(s).reply?.assessment?.output, "failed");
 
     // A repair that cannot help ends in a limited state that says what still works.
     const d = await learner();

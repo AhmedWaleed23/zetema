@@ -207,6 +207,8 @@ export type PlanCase = {
   member?: string;
   member_args?: string;
   observe_error?: boolean;
+  // The assignment does not quote this exception's message, so only its type is compared.
+  error_type_only?: boolean;
   scenario?: CheckScenario;
 };
 export type Growth = {
@@ -282,7 +284,7 @@ export function growthVerdict(
 export const SCALE_STEP_LIMIT = 3_000_000;
 export function caseCalls(
   plan: Plan,
-  cases: Pick<PlanCase, "id" | "args" | "expected" | "member" | "member_args" | "observe_error" | "scenario">[],
+  cases: Pick<PlanCase, "id" | "args" | "expected" | "member" | "member_args" | "observe_error" | "error_type_only" | "scenario">[],
 ): Call[] {
   const entry = plan.entry!;
   return cases.map((c) => c.scenario ? {
@@ -294,6 +296,7 @@ export function caseCalls(
     expected: c.expected,
     compare: plan.compare,
     observeError: c.observe_error,
+    errorTypeOnly: c.error_type_only,
     ...(entry.kind === "class"
       ? { classCase: { member: c.member, memberArgs: c.member_args } }
       : { observeArgument: entry.observe_argument }),
@@ -305,6 +308,13 @@ export function caseLabel(plan: Plan, test: Pick<PlanCase, "args" | "member" | "
   const args = test.args.trim().replace(/^\(([\s\S]*)\)$/, "$1").replace(/,\s*$/, "");
   const call = `${plan.entry?.name ?? "f"}(${args})`;
   return test.member ? `${call}.${test.member}${test.member_args ?? ""}` : call;
+}
+
+// An exception's message is part of the contract only when the assignment quotes it. A message the
+// plan's author chose is not something to hold a student's wording to.
+function quotesMessage(text: string, expected: string) {
+  const message = /^\(\s*["']\w+["']\s*,\s*(["'])([\s\S]*)\1\s*\)$/.exec(expected.trim())?.[2];
+  return !!message && [`"${message}"`, `'${message}'`, `\`${message}\``].some((quoted) => text.includes(quoted));
 }
 
 // Runs the reference and the independent oracle against every case. A case grades student work only
@@ -327,6 +337,7 @@ export async function checkPlan(plan: Plan, confirmedText = ""): Promise<PlanChe
     ...c,
     args: c.scenario ? scenarioInput(c.scenario) : c.args,
     expected: c.scenario ? scenarioExpected(c.scenario) : c.expected,
+    ...(c.observe_error && !c.scenario && confirmedText && !quotesMessage(confirmedText, c.expected) ? { error_type_only: true } : {}),
     id: `c${i + 1}`,
     status: "unconfirmed" as PlanCase["status"],
     note: "",
