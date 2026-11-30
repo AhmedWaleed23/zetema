@@ -1817,9 +1817,10 @@ async function modelAction(
       const matched = allowedHints.find(h => selectionId === h.tactic || out.text.trim() === h.text);
       const genericChoice = concreteRequested && matched && !offeredHints(allowedHints).includes(matched);
       const chosen = plainReply && out.move === "hint" && matched && !genericChoice ? matched : undefined;
+      diagnostics.hintProposal = `${out.move}${plainReply ? "" : `:verdict=${out.verdict},cases=${out.show_cases.length}`}${selectionId ? `:use=${selectionId}` : ""}${matched ? ":matched" : ""}`;
       if (chosen) {
-        out.text = chosen.text;
-        hintTactic = chosen.tactic;
+        // The model only picked among the prepared hints; the wording is the app's.
+        return { diagnostics, outcome: preparedHint(chosen, "", out.preference === "no_code") };
       } else {
         let reason: HintRepairReason | undefined = genericChoice ? "too_vague" : "invalid_proposal";
         try {

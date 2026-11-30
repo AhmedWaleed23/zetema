@@ -18,7 +18,8 @@ const tactics = [
   "clarification",
 ] as const;
 export type HintTactic = (typeof tactics)[number];
-// grounded: the text names a real input of this problem or a line of this draft.
+// grounded: the text names a real input of this problem, a line of this draft or a control of the
+// workspace, so it stands on its own without a notice.
 type Hint = { tactic: HintTactic; text: string; grounded: boolean };
 export type PreviousHint = { tactic?: HintTactic; text: string };
 
@@ -91,9 +92,9 @@ function describeInput(ctx: TurnContext, test: PlanCase, plain: boolean) {
       : line;
     return `these calls in order: ${test.scenario.setup.map(said).join("; ")}; then look at ${said(test.scenario.observe)}`;
   }
-  const args = test.args.trim();
-  const call = test.member ? `${args}.${test.member}${test.member_args ?? ""}` : args;
-  return plain || !ctx.plan?.entry ? `the input ${call}` : `the call ${ctx.plan.entry.name}${/^\(/.test(call) ? call : `(${call})`}`;
+  const args = test.args.trim().replace(/^\(([\s\S]*)\)$/, "$1").replace(/,\s*$/, "");
+  const member = test.member ? `.${test.member}${test.member_args ?? ""}` : "";
+  return plain || !ctx.plan?.entry ? `the input ${args}${member}` : `the call ${ctx.plan.entry.name}(${args})${member}`;
 }
 
 export function planHints(ctx: TurnContext, previous: PreviousHint[]): Hint[] {
@@ -140,7 +141,7 @@ export function planHints(ctx: TurnContext, previous: PreviousHint[]): Hint[] {
     options.push({
       tactic: "prediction",
       grounded: true,
-      text: `${label}Trace ${describeInput(ctx, sample, plain)} by hand. What result would you expect, and what is the first choice you made to get it?`,
+      text: `${label}By hand, trace ${describeInput(ctx, sample, plain)}. What result would you expect, and what is the first choice you made to get it?`,
     });
   if (sample && other && useSamples)
     options.push({
@@ -148,6 +149,14 @@ export function planHints(ctx: TurnContext, previous: PreviousHint[]): Hint[] {
       grounded: true,
       text: `${label}Compare ${describeInput(ctx, sample, plain)} with ${describeInput(ctx, other, plain)}. Which difference matters to the result the problem asks for?`,
     });
+  // After several hints on an unchanged draft another general prompt helps nobody; say what else
+  // the workspace offers instead.
+  if (previous.length >= 2)
+    return [...options, {
+      tactic: "clarification" as const,
+      grounded: true,
+      text: "You have had several hints on this version of your draft, so a different kind of help may serve you better now. Change the draft and use Check my attempt to see which inputs still differ, run one input of your own, or use Show one step to see the first worked step.",
+    }].filter((h) => h.tactic === "clarification" || !previous.some((p) => p.tactic === h.tactic || normalize(p.text) === normalize(h.text)));
   options.push(
     {
       tactic: "subgoal",
