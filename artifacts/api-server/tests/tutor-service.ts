@@ -1321,6 +1321,15 @@ async function warmSpell() {
     s = await act(owner, s, "check");
     assert.equal(last(s).reply?.kind, "assess");
     assert.equal(last(s).reply?.assessment?.output, "failed");
+    // A failed check never tells the student the repair, even when the model's reply does.
+    handlers.tutor = (data) => ({ ...scriptedTutor(data), move: "assess", verdict: "not_yet",
+      text: "Your count never starts over. Try setting it back to zero when a reading is too low." });
+    const assessBefore = calls.tutor;
+    s = await act(owner, s, "check");
+    assert.equal(calls.tutor - assessBefore, 2);
+    assert.equal(last(s).reply?.basis, "evidence");
+    assert.equal(/setting it back|zero when/.test(last(s).reply?.text ?? ""), false);
+    assert.equal(last(s).reply?.cases[0]?.outcome, "mismatch");
     handlers.tutor = () => "this is not JSON";
 
     // Every verified check passing is enough, whatever the model's prose did.

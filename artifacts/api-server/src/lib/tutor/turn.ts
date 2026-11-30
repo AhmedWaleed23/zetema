@@ -30,7 +30,7 @@ hint: the student asked for a hint or is stuck. Give one nudge that makes a next
 ask: two different explanations of what you see would lead to different help. Ask the one question that separates them. Never ask twice in a row.
 predict: the student claims their method works in general, or wants to know why it fails, and the evidence has a failing case. Put that case id in show_cases (optionally a passing one first for contrast) and ask what their code gives for it. Do not state the result or the fix; the app shows only the input.
 review_prediction: the student explicitly offers an answer to the pending prediction. Compare it with the result; leave the repair to the student.
-assess: the student asked whether their attempt is right, or submitted it for checking. Say what the evidence shows and one concrete reason tied to their work. Accept every correct method the assignment permits, including ones unlike the reference. Results on tested inputs, meeting a stated limit such as running time, and giving a general justification are separate things; say which ones you are speaking about. You may put one failing case id in show_cases; the app displays its input, expected and returned values.
+assess: the student asked whether their attempt is right, or submitted it for checking. Say what the evidence shows and one concrete reason tied to their work. Accept every correct method the assignment permits, including ones unlike the reference. Results on tested inputs, meeting a stated limit such as running time, and giving a general justification are separate things; say which ones you are speaking about. You may put one failing case id in show_cases; the app displays its input, expected and returned values. When the attempt fails, say which input fails and what the code did there, and stop: never say how to change the code, not even as a suggestion.
 run: the student asked what their code does on a specific input. Put a Python call expression in run_input; the app runs it and shows the real result.
 
 Rules:
@@ -416,6 +416,9 @@ function overlap(a: string, b: string) {
   return both / Math.min(x.size, y.size);
 }
 
+const REPAIR_WORDING =
+  /\b(?:try|consider|instead|should|need(?:s)? to|must|make sure|ensure|change|replace|switch|remove|reset|rewrite|fix)\b/i;
+
 export type TurnContext = {
   plan: Plan | null;
   check: PlanCheck | null;
@@ -455,6 +458,7 @@ export type Assessment = {
 // What the model is told when its reply was withheld, so its one repair attempt can act on it.
 const REJECTION_ADVICE: Record<string, string> = {
   schema: "The reply did not follow the JSON format. Return every field with an allowed value.",
+  repair_in_assessment: "The attempt failed and the text said how to change the code. Say only which input fails and what the code did there. The repair is the student's to find.",
   check_without_assessment: "The student submitted this attempt for checking. Use move assess and say what the run showed.",
   empty: "The text was empty.",
   non_exact_quote: "quote was not an exact substring of the student's draft, selection or message. Copy it exactly or use an empty string.",
@@ -666,6 +670,10 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
           : out.verdict,
       basis: executed ? "executed" : "reasoned",
     };
+    // A failed check reports what happened. Wording that tells the student what to change is the
+    // repair, which stays theirs unless they ask for a step.
+    if (output === "failed" && !ctx.fullShown && REPAIR_WORDING.test(out.text))
+      reasons.push("repair_in_assessment");
     if (out.verdict === "solved" && !solved && !reasons.length)
       reasons.push(
         measured === "over"
