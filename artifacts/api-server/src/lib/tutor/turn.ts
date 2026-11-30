@@ -455,6 +455,7 @@ export type Assessment = {
 // What the model is told when its reply was withheld, so its one repair attempt can act on it.
 const REJECTION_ADVICE: Record<string, string> = {
   schema: "The reply did not follow the JSON format. Return every field with an allowed value.",
+  check_without_assessment: "The student submitted this attempt for checking. Use move assess and say what the run showed.",
   empty: "The text was empty.",
   non_exact_quote: "quote was not an exact substring of the student's draft, selection or message. Copy it exactly or use an empty string.",
   no_pending_prediction_to_review: "There is no pending prediction to review. Choose another move.",
@@ -523,6 +524,8 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
     out.constraints_met = "not_assessed";
   }
   if (out.move !== "run" && !out.text.trim()) reasons.push("empty");
+  // A submitted attempt is answered with what the run showed, never with a hint or a question.
+  if (ctx.action === "check" && out.move !== "assess") reasons.push("check_without_assessment");
   const own = `${ctx.draft}\n${ctx.selection}\n${ctx.message}`;
   if (
     out.quote &&

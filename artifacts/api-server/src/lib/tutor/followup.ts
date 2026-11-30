@@ -26,7 +26,7 @@ export const FOLLOW_PROMPT = `You propose one follow-up practice problem for a s
 
 Requirements:
 - Change the setting and a meaningful part of the input-to-output rule. Different names alone do not count. Include a checked input for which the original algorithm would compute a different result. Before returning the proposal, trace its reference, oracle and tempting shortcut on this example.
-- State everything needed to solve it: inputs, outputs, constraints and at least one worked example of input and output.
+- State everything needed to solve it: the exact name and parameters of the function or class to write, inputs, outputs, constraints and at least one worked example of input and output.
 - The title and prompt must not name the method, the decision, the earlier problem or the student's earlier mistake, and must not contain a hint.
 - Do not require knowledge the original assignment did not need.
 - There must be a tempting shortcut that skips the target decision and returns a wrong value (not an error) for some allowed input.
@@ -145,6 +145,7 @@ export const DEFECT_ADVICE: Record<string, string> = {
   gives_away_connection: "The prompt mentions a hint or an earlier problem. Remove it.",
   needs_untaught_knowledge: "The proposal needs knowledge the original did not. Remove the new prerequisite.",
   ambiguous_prompt: "The prompt leaves something open. State it so that ambiguity is null.",
+  entry_not_named: "The prompt does not name the function or class the student must write. State its exact name and parameters, as in the plan's entry.",
   schema: "The reply did not follow the required JSON format.",
 };
 export type Target = { name: string; description: string };
@@ -181,6 +182,7 @@ export async function variantDefects(
   if (variant.new_prerequisites.length)
     defects.push("needs_untaught_knowledge");
   if (plan.ambiguity) defects.push("ambiguous_prompt");
+  if (plan.entry && !new RegExp(`\\b${plan.entry.name}\\b`).test(variant.prompt)) defects.push("entry_not_named");
   if (similarity(variant.prompt, original.text) > 0.7)
     defects.push("cosmetic_change");
   if (plan.language !== "python" || !plan.entry) {

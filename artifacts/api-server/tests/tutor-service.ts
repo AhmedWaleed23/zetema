@@ -1316,6 +1316,13 @@ async function warmSpell() {
     assert.equal(s.followUp.status, "none");
     await assert.rejects(startFollowUp(owner, s.id), is409);
 
+    // A check that the model answers with a hint still reports what the run showed.
+    handlers.tutor = (data) => ({ ...scriptedTutor(data), move: "hint", text: "Try another input.", verdict: "none", show_cases: [] });
+    s = await act(owner, s, "check");
+    assert.equal(last(s).reply?.kind, "assess");
+    assert.equal(last(s).reply?.assessment?.output, "failed");
+    handlers.tutor = () => "this is not JSON";
+
     // Every verified check passing is enough, whatever the model's prose did.
     s = await act(owner, s, "check", { draft: WARM_SPELL.drafts.correct });
     reply = last(s).reply!;

@@ -1813,7 +1813,7 @@ async function modelAction(
       const hintContext = out.preference === "no_code" ? { ...ctx, noCode: true } : ctx;
       const allowedHints = hintContext === ctx ? options : planHints(hintContext, priorHints);
       const plainReply = out.verdict === "none" && !valid.assessment && !out.show_cases.length;
-      const selectionId = /^use:\s*([a-z_]+)$/i.exec(out.text.trim())?.[1]?.toLowerCase();
+      const selectionId = /^use:\s*([a-z_ -]+?)[\s.]*$/i.exec(out.text.trim())?.[1]?.toLowerCase().replace(/[ -]+/g, "_");
       const matched = allowedHints.find(h => selectionId === h.tactic || out.text.trim() === h.text);
       const genericChoice = concreteRequested && matched && !offeredHints(allowedHints).includes(matched);
       const chosen = plainReply && out.move === "hint" && matched && !genericChoice ? matched : undefined;
@@ -1834,7 +1834,8 @@ async function modelAction(
           reason = undefined;
         }
         if (!hintTactic) {
-          const revised = reason ? await reviseRejectedHint(hintContext, reason, out.preference === "no_code") : null;
+          // A selection that named no offered hint is not worth a revision request.
+          const revised = reason && (matched || !out.text.startsWith("use:")) ? await reviseRejectedHint(hintContext, reason, out.preference === "no_code") : null;
           if (revised) return { diagnostics, outcome: revised };
           const replacement = offeredHints(allowedHints)[0] ?? allowedHints[0];
           if (!replacement) return { diagnostics, outcome: fallback("invalid_output") };
