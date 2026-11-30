@@ -513,9 +513,8 @@ math-field.equation-field::part(menu-toggle) { display: none; }
 @media (prefers-reduced-motion: reduce) { .ws * { animation: none !important; transition: none !important; } }
 }
 
-.ws-evidence, .ws-prepared { padding: .6rem .8rem; border: 1px solid hsl(var(--border)); border-radius: .65rem; }
-.ws-evidence summary, .ws-prepared summary { cursor: pointer; color: hsl(var(--primary)); font-weight: 600; }
-.ws-prepared[open] p { margin-top: .5rem; }
+.ws-evidence { padding: .6rem .8rem; border: 1px solid hsl(var(--border)); border-radius: .65rem; }
+.ws-evidence summary { cursor: pointer; color: hsl(var(--primary)); font-weight: 600; }
 @media (prefers-reduced-motion: no-preference) { .ws-evidence[open] .ws-case { animation: ws-reveal .16s ease-out; } @keyframes ws-reveal { from { opacity: .3; } to { opacity: 1; } } }
 
 /* Practice library and workspace share the same action and surface colors. */

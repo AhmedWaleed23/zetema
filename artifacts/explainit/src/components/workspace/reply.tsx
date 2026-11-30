@@ -62,7 +62,7 @@ function basisLabel(turn: TutorTurn) {
   if (reply.kind === "steps") return "From the worked solution prepared for this problem.";
   if (reply.kind === "predict") return "Prepared practice prompt. The inputs were chosen from real runs of your code; their results are held back until you predict.";
   if (reply.kind === "answer" && reply.cases.length) return "Prepared reply, chosen by comparing your prediction with the real run shown here.";
-  return "Prepared practice prompt, not written for your exact wording.";
+  return "Prepared from this problem's own material, not written for your exact wording.";
 }
 
 export function ReplyBody({ turn, onWhy }: { turn: TutorTurn; onWhy: (index: number) => void }) {
@@ -71,9 +71,7 @@ export function ReplyBody({ turn, onWhy }: { turn: TutorTurn; onWhy: (index: num
   const basis = basisLabel(turn);
   return (
     <div className="space-y-2 text-[0.95rem] leading-relaxed">
-      {reply.basis === "prepared" && reply.notice ? (
-        <details className="ws-prepared"><summary>Read the prepared {turn.action === "hint" ? "hint" : "explanation"}</summary><p className="whitespace-pre-wrap" data-testid="reply-text">{reply.text}</p></details>
-      ) : reply.kind !== "run" && reply.kind !== "steps" && reply.text && <p className="whitespace-pre-wrap" data-testid="reply-text">{reply.text}</p>}
+      {reply.kind !== "run" && reply.kind !== "steps" && reply.text && <p className="whitespace-pre-wrap" data-testid="reply-text">{reply.text}</p>}
       {(reply.kind === "run" || (reply.kind === "steps" && reply.text.length > 30)) && <p className="text-sm text-muted-foreground" data-testid="reply-lead">{reply.text}</p>}
       {a && a.total > 0 && reply.cases.length > 0 ? (
         <details className="ws-evidence"><summary>Checked {a.total} inputs · {a.passed} matched</summary>{reply.cases.map((c) => <CaseView key={c.id} c={c} />)}</details>
