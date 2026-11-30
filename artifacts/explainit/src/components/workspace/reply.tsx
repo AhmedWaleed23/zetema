@@ -74,7 +74,7 @@ export function ReplyBody({ turn, onWhy }: { turn: TutorTurn; onWhy: (index: num
       {reply.kind !== "run" && reply.kind !== "steps" && reply.text && <p className="whitespace-pre-wrap" data-testid="reply-text">{reply.text}</p>}
       {(reply.kind === "run" || (reply.kind === "steps" && reply.text.length > 30)) && <p className="text-sm text-muted-foreground" data-testid="reply-lead">{reply.text}</p>}
       {a && a.total > 0 && reply.cases.length > 0 ? (
-        <details className="ws-evidence"><summary>Checked {a.total} inputs · {a.passed} matched</summary>{reply.cases.map((c) => <CaseView key={c.id} c={c} />)}</details>
+        <details className="ws-evidence" open={reply.basis === "evidence"}><summary>Checked {a.total} inputs · {a.passed} matched</summary>{reply.cases.map((c) => <CaseView key={c.id} c={c} />)}</details>
       ) : reply.cases.map((c) => <CaseView key={c.id} c={c} />)}
       {reply.run && <RunView run={reply.run} />}
       {reply.steps.map((s) => (
