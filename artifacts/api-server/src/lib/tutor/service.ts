@@ -8,6 +8,7 @@ import {
 } from "../openrouter";
 import {
   reserveInference,
+  reserveInferenceWithin,
   finishInference,
   failInference,
 } from "../inference-budget";
@@ -21,6 +22,8 @@ import {
   ensurePlan,
   getPlan,
   planKey,
+  applyRepair,
+  checkReport,
   caseLabel,
   planStalled,
   hasUnusableChecks,
@@ -41,6 +44,8 @@ import {
   evidenceForModel,
   evidenceOnly,
   gatherEvidence,
+  rejectionAdvice,
+  runnerOutcome,
   runView,
   validateTutor,
 } from "./turn";
@@ -58,9 +63,14 @@ import {
 import {
   DEFECT_ADVICE,
   FOLLOW_PROMPT,
+  FOLLOW_REPAIR_PROMPT,
+  REPAIRABLE_DEFECTS,
   followJsonSchema,
+  followRepairJsonSchema,
+  followRepairSchema,
   followSchema,
   variantDefects,
+  type ShortcutResult,
 } from "./followup";
 
 export type Action =
@@ -169,6 +179,9 @@ type State = {
     at: string;
   } | null;
   faded: boolean;
+  // Set when a run of the current draft matched every checked input on a dependable plan. It opens
+  // a new problem without the model's verdict; acceptance of the attempt is recorded separately.
+  practice?: { turnId: string; revision: number } | null;
   followUp: { status: "none" | "available" | "unavailable"; note: string };
   basis: {
     target: string;
@@ -585,7 +598,7 @@ async function view(db: Db, owner: string, id: string) {
   const pv = planView(planRow, state);
   const canFollow =
     row.kind === "original"
-      ? row.stage === "solved"
+      ? row.stage === "solved" || !!state.practice
       : state.attempts.length > 0;
   const steps =
     plan && planRow.checks?.referenceOk
@@ -1353,9 +1366,11 @@ async function modelAction(
   const offeredHints = (hints: typeof options) => concreteRequested
     ? hints.filter(({ tactic }) => tactic === "prediction" || tactic === "contrast")
     : hints;
+  // A prepared hint that names a real input or draft line stands on its own; why the model's reply
+  // was not used stays in diagnostics. Only a general prompt carries a notice.
   const preparedHint = (hint: typeof options[number], notice: string, noCode = false): Outcome => ({
     status: "delivered", kind: action,
-    reply: { ...note(hint.text, "hint"), basis: "prepared", ...(notice ? { notice } : {}) },
+    reply: { ...note(hint.text, "hint"), basis: "prepared", ...(notice && !hint.grounded ? { notice } : {}) },
     evidence: { basis: "prepared", hintTactic: hint.tactic },
     apply: st => {
       if (noCode) st.prefs.noCode = true;
@@ -1478,6 +1493,17 @@ async function modelAction(
     else if (attempt && attempt.output === "pending")
       attempt.output = "not_run";
   };
+  // A run of this draft that matched every checked input opens a new problem. A result that came
+  // back after the draft changed says nothing about the draft now on screen.
+  const runner = runnerOutcome(ctx);
+  const passed = (st: State, earlier: boolean, accepted: boolean) => {
+    if (earlier || !runner.passing) return;
+    if (row.kind === "original") {
+      st.practice = { turnId, revision: s.revision };
+      if (st.followUp.status === "none") st.followUp = { status: "available", note: "" };
+    }
+    return accepted ? { solved: true } : undefined;
+  };
   // When the model gives nothing usable, say only what running the code or the prepared plan supports.
   const fallback = (classification: string, retryAfter?: unknown): Outcome => {
     const why = failureNotice(classification, retryAfter);
@@ -1491,10 +1517,15 @@ async function modelAction(
           cases: only.cases,
           assessment: only.assessment,
           basis: "evidence",
-          notice: `${why} What is shown here comes only from running your code.`,
+          // The run settles this reply by itself; why the model's prose was not used stays in
+          // diagnostics unless it is something the learner can act on, such as a request limit.
+          ...(classification === "invalid_output" ? {} : { notice: `${why} What is shown here comes only from running your code.` }),
         },
         evidence: { classification, basis: "evidence" },
-        apply: (st) => settleAttempt(st, only.assessment, "not_assessed"),
+        apply: (st, earlier) => {
+          settleAttempt(st, only.assessment, "not_assessed");
+          return passed(st, earlier, only.assessment.verdict === "solved");
+        },
       };
     const untailored = !request.message?.trim() && !request.selection;
     if (action === "explain" && untailored && plan)
@@ -1509,8 +1540,8 @@ async function modelAction(
         evidence: { classification, basis: "prepared" },
         apply: (st) => addHelp(st, "explanation", turnId),
       };
-    if (((action === "hint" && untailored) || hintRequested) && options[0])
-      return preparedHint(options[0], `${why} Here is a practice prompt you can try.`);
+    if (((action === "hint" && untailored) || hintRequested) && offeredHints(options)[0])
+      return preparedHint(offeredHints(options)[0]!, `${why} Here is a practice prompt you can try.`);
     const configured = classification !== "configuration";
     return {
       status: configured ? "retryable" : "failed",
@@ -1693,18 +1724,40 @@ async function modelAction(
   let requestId: string | undefined;
   const modelBegan = Date.now();
   try {
-    requestId = await reserveInference(owner, "tutor_turn");
-    const result = await requestStructured(
-      TUTOR_PROMPT,
-      payload,
-      reviewModel(),
-      undefined,
-      tutorJsonSchema,
-    );
-    diagnostics.modelMs = Date.now() - modelBegan;
-    diagnostics.model = result.model;
-    const valid = validateTutor(result.output, ctx);
-    if (!valid.ok) {
+    // A reply that fails validation is asked for once more with the exact reasons it was withheld.
+    let result: Awaited<ReturnType<typeof requestStructured>>,
+      valid: Extract<ReturnType<typeof validateTutor>, { ok: true }>,
+      rejected: string[] | null = null;
+    for (;;) {
+      try {
+        requestId = await reserveInference(owner, "tutor_turn");
+      } catch (error) {
+        if (!rejected) throw error;
+        return { outcome: fallback("invalid_output"), diagnostics };
+      }
+      try {
+        result = await requestStructured(
+          TUTOR_PROMPT,
+          rejected ? { ...payload, previous_reply_rejected: rejected } : payload,
+          reviewModel(),
+          undefined,
+          tutorJsonSchema,
+        );
+      } catch (error) {
+        // A reply that could not be read at all gets the same single retry as one that failed a check.
+        if (rejected || hintRequested || !(error instanceof AppError) || error.classification !== "invalid_output") throw error;
+        await failInference(requestId, error);
+        requestId = undefined;
+        rejected = rejectionAdvice(["schema"]);
+        continue;
+      }
+      diagnostics.modelMs = Date.now() - modelBegan;
+      diagnostics.model = result.model;
+      const checked = validateTutor(result.output, ctx);
+      if (checked.ok) {
+        valid = checked;
+        break;
+      }
       // Only the names of the failed checks are kept; the rejected reply and student text are not.
       await failInference(
         requestId,
@@ -1713,23 +1766,28 @@ async function modelAction(
           "Tutor reply rejected by validation.",
           "invalid_output",
           {
-            validationCause: valid.reasons.join(","),
-            validationPaths: valid.fields,
+            validationCause: checked.reasons.join(","),
+            validationPaths: checked.fields,
             model: result.model,
             usage: result.usage,
           },
         ),
       );
       requestId = undefined;
-      diagnostics.validation = valid.reasons;
+      diagnostics.validation = checked.reasons;
+      if (!hintRequested && !rejected) {
+        rejected = rejectionAdvice(checked.reasons, checked.fields);
+        continue;
+      }
       if (hintRequested) {
-        const reasons = valid.reasons;
+        const reasons = checked.reasons;
         const reason = reasons.includes("reference_disclosed") || reasons.includes("hint_restates_step")
           ? "reveals_decision" : reasons.includes("code_against_preference") ? "code_against_preference"
             : reasons.includes("prediction_without_failing_case") ? "no_verified_case" : "invalid_proposal";
         const revised = await reviseRejectedHint(ctx, reason);
         if (revised) return { diagnostics, outcome: revised };
-        if (options[0]) return { diagnostics, outcome: preparedHint(options[0], "The tutor couldn't complete a tailored hint. This prepared prompt is a starting point.") };
+        const prepared = offeredHints(options)[0] ?? options[0];
+        if (prepared) return { diagnostics, outcome: preparedHint(prepared, "The tutor couldn't complete a tailored hint. This prepared prompt is a starting point.") };
       }
       return { outcome: fallback("invalid_output"), diagnostics };
     }
@@ -1777,7 +1835,7 @@ async function modelAction(
         if (!hintTactic) {
           const revised = reason ? await reviseRejectedHint(hintContext, reason, out.preference === "no_code") : null;
           if (revised) return { diagnostics, outcome: revised };
-          const replacement = allowedHints[0];
+          const replacement = offeredHints(allowedHints)[0] ?? allowedHints[0];
           if (!replacement) return { diagnostics, outcome: fallback("invalid_output") };
           return { diagnostics, outcome: preparedHint(replacement, "The tutor couldn't complete a tailored hint. This prepared prompt is a starting point.", out.preference === "no_code") };
         }
@@ -1857,6 +1915,9 @@ async function modelAction(
                 .filter((c): c is CaseView => !!c),
             };
           settleAttempt(st, valid.assessment, out.idea);
+          // The model can withhold acceptance for a stated requirement; it cannot hold back a new
+          // problem once the run of this draft matched every checked input.
+          if (action === "check" && valid.assessment?.constraints !== "not_met") passed(st, earlier, false);
           if (!valid.solved || earlier) return;
           if (row.kind === "original")
             st.followUp = { status: "available", note: "" };
@@ -1945,7 +2006,7 @@ export async function startFollowUp(owner: string, sessionId: string) {
       ? await ownSession(pool, owner, from.parent_id)
       : from;
   const pstate = upgrade(parent);
-  if (parent.stage !== "solved")
+  if (parent.stage !== "solved" && !pstate.practice)
     throw new AppError(
       409,
       "Finish the original problem before starting a new one.",
@@ -2008,18 +2069,41 @@ export async function startFollowUp(owner: string, sessionId: string) {
       ? { id: supported.id, name: supported.name, description: supported.transfer.keep }
       : (named ?? plan.decisions[0]!);
     const basis = supported ? "supported" : named ? pstate.target!.basis : "general";
-    let accepted: {
-        variant: ReturnType<typeof followSchema.parse>;
-        check: PlanCheck;
-      } | null = null,
+    type Proposal = ReturnType<typeof followSchema.parse>;
+    let accepted: { variant: Proposal; check: PlanCheck } | null = null,
+      proposal: { data: Proposal; check: PlanCheck } | null = null,
       defects: string[] = [],
       failedExamples: { args: string; expected: string; note: string }[] = [],
+      shortcutResults: ShortcutResult[] = [],
       failure = "";
-    for (let attempt = 0; attempt < 2 && !accepted; attempt++) {
+    // One proposal, then up to two corrections. A proposal whose statement is sound but whose code
+    // or cases failed is repaired in place with the exact failing call; anything else is proposed again.
+    for (let attempt = 0; attempt < 3 && !accepted; attempt++) {
       let requestId: string | undefined;
+      const repairing = proposal && defects.length > 0 && defects.every((d) => REPAIRABLE_DEFECTS.includes(d))
+        ? proposal : null;
       try {
-        requestId = await reserveInference(owner, "tutor_followup");
-        const result = await requestStructured(
+        requestId = attempt
+          ? await reserveInferenceWithin(owner, "tutor_followup", 60_000)
+          : await reserveInference(owner, "tutor_followup");
+        let raw: unknown;
+        const result = repairing
+          ? await requestStructured(
+              FOLLOW_REPAIR_PROMPT,
+              {
+                prompt: repairing.data.variant.prompt,
+                defects: defects.map((d) => DEFECT_ADVICE[d] ?? d),
+                shortcut: repairing.data.variant.shortcut,
+                shortcut_code: repairing.data.variant.shortcut_code,
+                shortcut_results: shortcutResults,
+                ...checkReport(repairing.data.plan, repairing.check),
+              },
+              reviewModel(),
+              undefined,
+              followRepairJsonSchema,
+              6000,
+            )
+          : await requestStructured(
           FOLLOW_PROMPT,
           {
             original_problem: parent.problem_text,
@@ -2036,27 +2120,47 @@ export async function startFollowUp(owner: string, sessionId: string) {
                     ? "the student used it in their solution"
                     : "general practice; nothing specific was observed about this student",
             ...(supported ? { transfer_spec: supported.transfer } : {}),
+            original_entry: plan.entry,
             original_solution_outline: plan.steps.map((st) => st.action),
             titles_already_used: children.map((c) =>
               upgrade(c).versions[0]!.text.slice(0, 80),
             ),
             rejected_because: defects.map((d) => DEFECT_ADVICE[d] ?? d),
             previous_case_conflicts: failedExamples,
+            previous_shortcut_results: shortcutResults,
           },
           reviewModel(),
           undefined,
           followJsonSchema,
           7000,
         );
+        if (repairing) {
+          const repair = followRepairSchema.safeParse(result.output);
+          raw = repair.success
+            ? {
+                variant: {
+                  ...repairing.data.variant,
+                  shortcut_code: repair.data.shortcut_code?.trim() || repairing.data.variant.shortcut_code,
+                },
+                plan: applyRepair(repairing.data.plan, repairing.check, repair.data),
+              }
+            : null;
+        } else raw = result.output;
         const checked = await variantDefects(
-          result.output,
+          raw,
           { text: parent.problem_text, plan },
           decision,
         );
-        defects = checked.defects;
-        failedExamples = (checked.check?.cases ?? []).filter((c) => c.status === "conflict")
-          .slice(0, 3).map(({ args, expected, note }) => ({ args, expected, note }));
-        if (defects.length || !checked.check) {
+        const parsed = followSchema.safeParse(raw);
+        // A repair that could not be read leaves the earlier proposal and its findings in place.
+        if (parsed.success || !repairing) {
+          defects = checked.defects;
+          proposal = parsed.success && checked.check ? { data: parsed.data, check: checked.check } : null;
+          shortcutResults = checked.shortcut;
+          failedExamples = (checked.check?.cases ?? []).filter((c) => c.status === "conflict")
+            .slice(0, 3).map(({ args, expected, note }) => ({ args, expected, note }));
+        }
+        if (!parsed.success || checked.defects.length || !checked.check) {
           await failInference(
             requestId,
             new AppError(
@@ -2064,7 +2168,7 @@ export async function startFollowUp(owner: string, sessionId: string) {
               "Follow-up proposal rejected.",
               "invalid_output",
               {
-                validationCause: defects.join(","),
+                validationCause: (parsed.success ? checked.defects : ["schema"]).join(","),
                 model: result.model,
                 usage: result.usage,
               },
@@ -2074,10 +2178,7 @@ export async function startFollowUp(owner: string, sessionId: string) {
             "The proposed problem did not pass its checks, so it was not shown.";
         } else {
           await finishInference(requestId, result);
-          accepted = {
-            variant: followSchema.parse(result.output),
-            check: checked.check,
-          };
+          accepted = { variant: parsed.data, check: checked.check };
         }
       } catch (error) {
         if (requestId) await failInference(requestId, error);
