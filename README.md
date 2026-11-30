@@ -1,46 +1,34 @@
 # ExplainIt
 
-Every step of an AI solution can make sense while you read it. Then you close the chat, try the next problem, and wonder how anyone knew to take that first step. I started ExplainIt because I love the moment a difficult problem finally clicks. I want students to have that moment even when they ask AI for help.
+Every step of an AI solution can make sense while you read it. Then you close the chat, try the next problem, and wonder how anyone knew to take that first step. I started ExplainIt because I want students to ask AI for help on their own Python homework and still be the person who has the idea.
 
-[Try the earlier hosted prototype](https://explain-it-learning-hub.replit.app) · [Watch the earlier walkthrough](./ExplainIt-Learning-Hub-Nov-5-00-50-32.mp4)
+[Python demo candidate](docs/release-candidate/PYTHON-DEMO.md) · [Collaborator handoff](docs/release-candidate/README.md) · [Earlier hosted prototype](https://explain-it-learning-hub.replit.app)
 
-[Python demo candidate](docs/release-candidate/PYTHON-DEMO.md) · [Collaborator handoff](docs/release-candidate/README.md)
+## Python-first practice workflow
 
-## Why I started with explanations
+ExplainIt leads with an adaptive Python practice workspace grounded in real local execution:
 
-I built the first prototype on Replit around one question. If a student has seen a solution, can they explain *why* it works in their own words? In the app, you can try this with a math or introductory Python problem. Read the worked steps, write your explanation, get feedback, and revise it. That first design has a connection to research on self-explanation, which looked at what students worked out for themselves while studying examples. [Chi et al., *Self-Explanations*](https://doi.org/10.1207/s15516709cog1302_1)
+1. **Bring a problem from class** as pasted text, a photo, or a selected PDF page, and confirm the wording.
+2. **Ask scoped help grounded in your draft.** Highlight a line of code and ask a narrow question or click **Give me a hint**—your selected line and typed message stay attached so the tutor gives one concrete next action and leaves the key decision to you.
+3. **Run real Python checks locally.** Test your draft on your own input or click **Check my attempt**. Generated test plans cross-check a reference solution against an independent implementation in Pyodide and link stated behavioral requirements to verifying cases (naming any requirements that remain unchecked).
+4. **Practice applying the same reasoning in a new context.** Once your repair passes, ExplainIt generates a fresh, fixed-wording exercise that calls for the same reasoning in a different setting with no hint connecting the two—and records your first unaided attempt separately in **My Practice**.
 
-That left me with a second question. By the time a student sees the worked solution, someone else has already chosen the approach. What kind of help would let the student make that choice?
+Suppose the task is to find the largest number in a nonempty list. Two students type `largest = 0`:
 
-## The tutor I’m designing
+- **“Is this valid Python?”** A direct “Yes, that assignment is valid” answers the question. The student still decides whether zero is a good starting value.
+- **“I start at zero and replace it whenever I see a larger number. Will that always work?”** The tutor tests the rule against real execution and asks what it returns for `[-8, -3]` before revealing the output. The student spots the bug, makes the repair, optionally notes what made the fix work, and tries a new context.
 
-I’m starting with programming fundamentals. Think of a tutor sitting beside a student with their own homework. The student can try an idea, ask about a concept, or work through part of an example. What the tutor does next depends on what the student asked and what their attempt shows. When it’s unclear how they got there, the tutor asks them to talk through one decision.
-
-Suppose the task is to find the largest number in a nonempty list. Two students type `largest = 0`.
-
-- **“Is this valid Python?”** A direct “Yes, that assignment is valid” answers the question. The student still gets to decide whether zero is a good starting value.
-- **“I start at zero and replace it whenever I see a larger number. Will that always work?”** Here the student has given a rule the tutor can test. It might ask, “What would your rule return for `[-8, -3]`?” The student gets to notice the problem, change the rule, and explain their fix.
-
-After the student solves it, I want to see what they can do on their own. A later exercise might ask them to read a stream of event times in any order and report the earliest one. There’s no hint connecting the exercises. Can they recognize the starting-value decision in this unfamiliar setting and explain their choice? I’d also ask which part of the first problem felt like their own discovery. Getting the answer right tells me only part of what I want to learn.
-
-The adaptive tutor now runs in a local release candidate. The first release and demo focus on Python. Algebra is a future expansion. The complete Python rehearsal and hosted verification are still open. [Build brief](docs/adaptive-tutor/BUILD-BRIEF.md) · [Acceptance cases](docs/adaptive-tutor/ACCEPTANCE-CASES.md) · [Research notes](docs/adaptive-tutor/RESEARCH-NOTES.md)
+[Build brief](docs/adaptive-tutor/BUILD-BRIEF.md) · [Acceptance cases](docs/adaptive-tutor/ACCEPTANCE-CASES.md) · [Research notes](docs/adaptive-tutor/RESEARCH-NOTES.md)
 
 ## Why I want to test what happens after the help
 
-Andrew Ng said “AI chatbots are terrible for learning.” At the same summit, he argued that better tools could be built. I’m interested in what a better tool would have to do when a student is genuinely stuck. [Ng at the NDTV World Summit](https://www.ndtv.com/world-news/ai-chatbots-horrible-for-learning-andrew-ng-at-ndtv-world-summit-12220420)
+In a classroom experiment with nearly 1,000 high-school math students, those who practiced with a general-purpose GPT-4 interface did better during practice, then scored about 17% lower on an unaided exam than students who practiced without AI. A tutor designed with teacher input largely closed that gap. [Bastani et al., *Generative AI without guardrails can harm learning*](https://doi.org/10.1073/pnas.2422633122)
 
-In a classroom experiment with nearly 1,000 high-school math students, those who practiced with a general-purpose GPT-4 interface did better during practice, then scored about 17% lower on an unaided exam than students who practiced without AI. A tutor designed with teacher input largely closed that gap. Its students performed about as well on the unaided exam as the group that practiced without AI. That’s why I want to judge ExplainIt by what a student can work out once the help is gone. [Bastani et al., *Generative AI without guardrails can harm learning*](https://doi.org/10.1073/pnas.2422633122)
+That is why ExplainIt separates assisted turns from independent attempts in **My Practice**, and treats the immediate follow-up honestly as **practice applying the same reasoning in a new context** rather than proof of long-term mastery.
 
-## Try the earlier hosted prototype
+## Worked-solution explanations (also included)
 
-On the hosted app’s landing page, use the **Solution**, **First draft**, and **Revision** buttons to follow the walkthrough before creating an account.
-
-1. Sign in and open a sample problem, paste your own, or upload a photo and confirm its transcription.
-2. Read the worked solution and write an explanation. The editor supports rendered equations and an equation keypad.
-3. Request feedback on correctness, reasoning, and clarity. Revise your draft using the feedback.
-4. Share the problem and publish an eligible explanation. Signed-in learners can browse published explanations and vote for helpful contributions.
-
-Drafts and detailed review feedback are private. Publication requires an explicit action and an eligible review for the current solution.
+The original ExplainIt flow—reading a worked math or Python solution, writing an explanation in your own words with KaTeX/MathLive equation support, getting private AI review, and optionally publishing—remains available in the **Library**. [Chi et al., *Self-Explanations*](https://doi.org/10.1207/s15516709cog1302_1)
 
 ## Stack
 

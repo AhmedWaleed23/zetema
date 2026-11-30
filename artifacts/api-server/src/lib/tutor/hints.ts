@@ -132,7 +132,9 @@ export function planHints(ctx: TurnContext, previous: PreviousHint[]): Hint[] {
       tactic: "self_explanation",
       grounded: !!ctx.selection || (!plain && !!anchor && anchor.length <= 90),
       text: ctx.selection
-        ? "In your own words, what should the part you selected accomplish, and what has your draft already established when it reaches that point?"
+        ? !plain && ctx.selection.length <= 90
+          ? `Look closely at “${ctx.selection}”. ${sample && useSamples ? `Trace that line using ${describeInput(ctx, sample, false)}.` : "Trace that line on one small input."} What should it accomplish there, and what decision is still open?`
+          : "In your own words, what should the part you selected accomplish, and what has your draft already established when it reaches that point?"
         : !plain && anchor && anchor.length <= 90
           ? `You have “${anchor}”. ${sample && useSamples ? `Trace that part using ${describeInput(ctx, sample, false)}.` : "Trace that part on one small input."} What does it tell you, and what do you still need to decide?`
           : "At the last part of your draft that you trust, what do you already know? What is one piece of information you still need to finish?",

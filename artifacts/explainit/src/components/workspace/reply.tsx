@@ -8,6 +8,23 @@ const Row = ({ label, children, mono = true }: { label: string; children: React.
   <div className="ws-row"><dt>{label}</dt><dd className={mono ? "font-mono whitespace-pre-wrap" : ""}>{children}</dd></div>
 );
 
+function InlineCodeText({ text }: { text: string }) {
+  const parts = text.split(/(`[^`\n]+`)/g);
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
+          <code key={i} className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[0.88em]">
+            {part.slice(1, -1)}
+          </code>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
 function CaseView({ c }: { c: TutorCase }) {
   return (
     <dl className="ws-case" data-testid={`case-${c.outcome}`}>
@@ -71,8 +88,8 @@ export function ReplyBody({ turn, onWhy }: { turn: TutorTurn; onWhy: (index: num
   const basis = basisLabel(turn);
   return (
     <div className="space-y-2 text-[0.95rem] leading-relaxed">
-      {reply.kind !== "run" && reply.kind !== "steps" && reply.text && <p className="whitespace-pre-wrap" data-testid="reply-text">{reply.text}</p>}
-      {(reply.kind === "run" || (reply.kind === "steps" && reply.text.length > 30)) && <p className="text-sm text-muted-foreground" data-testid="reply-lead">{reply.text}</p>}
+      {reply.kind !== "run" && reply.kind !== "steps" && reply.text && <p className="whitespace-pre-wrap" data-testid="reply-text"><InlineCodeText text={reply.text} /></p>}
+      {(reply.kind === "run" || (reply.kind === "steps" && reply.text.length > 30)) && <p className="text-sm text-muted-foreground" data-testid="reply-lead"><InlineCodeText text={reply.text} /></p>}
       {a && a.total > 0 && reply.cases.length > 0 ? (
         <details className="ws-evidence" open={reply.basis === "evidence"}><summary>Checked {a.total} inputs · {a.passed} matched</summary>{reply.cases.map((c) => <CaseView key={c.id} c={c} />)}</details>
       ) : reply.cases.map((c) => <CaseView key={c.id} c={c} />)}

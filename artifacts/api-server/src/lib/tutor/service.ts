@@ -65,6 +65,7 @@ import {
   FOLLOW_PROMPT,
   FOLLOW_REPAIR_PROMPT,
   REPAIRABLE_DEFECTS,
+  followIssuePaths,
   followJsonSchema,
   followRepairJsonSchema,
   followRepairSchema,
@@ -498,15 +499,22 @@ function planView(planRow: PlanRow | null, state: State) {
   // When the assignment names no function or class, the learner has to be told what the checks call.
   const text = state.versions[state.versions.length - 1]!.text;
   const unnamed = plan.language === "python" && plan.entry && !new RegExp(`\\b${plan.entry.name}\\b`).test(text);
+  const uncoveredReqs = check.requirementCoverage?.missing ?? [];
+  const uncoveredNote = uncoveredReqs.length
+    ? `Unchecked stated ${uncoveredReqs.length === 1 ? "requirement" : "requirements"} (no verified test case covers ${uncoveredReqs.length === 1 ? "it" : "them"} yet): ${uncoveredReqs.map((r) => `"${r.replace(/\.$/, "")}"`).join("; ")}.`
+    : "";
   return {
     ...ready,
     status: "ready" as const,
     note:
       plan.language !== "python"
         ? "This task is not checked by running code; the tutor reasons about written answers."
-        : unnamed
-          ? `Your assignment does not name a ${plan.entry!.kind === "class" ? "class" : "function"}, and checks here cannot type input for a program. To have your work checked, put it in ${plan.entry!.kind === "class" ? `a class ${plan.entry!.name}` : `a function ${plan.entry!.name}(${plan.entry!.params.join(", ")}) that returns its result`}. Check my attempt shows the exact value expected on the first input that differs.`
-          : "",
+        : [
+            unnamed
+              ? `Your assignment does not name a ${plan.entry!.kind === "class" ? "class" : "function"}, and checks here cannot type input for a program. To have your work checked, put it in ${plan.entry!.kind === "class" ? `a class ${plan.entry!.name}` : `a function ${plan.entry!.name}(${plan.entry!.params.join(", ")}) that returns its result`}. Check my attempt shows the exact value expected on the first input that differs.`
+              : "",
+            uncoveredNote,
+          ].filter(Boolean).join(" "),
   };
 }
 
@@ -805,6 +813,12 @@ export async function updateProblem(
 ) {
   await transaction(async (client) => {
     const row = await ownSession(client, owner, id, true);
+    if (row.kind === "followup")
+      throw new AppError(
+        409,
+        "The wording of an independent practice problem is fixed so your first attempt can be recorded fairly.",
+        "followup_fixed",
+      );
     const state = upgrade(row);
     const plan = (await getPlan(owner, state.planKey))?.plan;
     let text: string, reason: "corrected" | "clarified";
@@ -1439,7 +1453,8 @@ async function modelAction(
   // inputs with their results held back, so the learner's prediction can show which explanation fits.
   // A request that sets its own limit ("no code", "without examples") goes to the model instead.
   const qualified = /\b(no|without|don'?t|do not|avoid|skip)\b/i.test(request.message ?? "");
-  if (lib && hintRequested && !qualified && !state.prefs.noCode && !(sameDraft(state) && state.diagnosis!.probed)) {
+  const scopedHint = !!request.selection || (action === "hint" && !!(request.message ?? "").trim());
+  if (lib && hintRequested && !qualified && !scopedHint && !state.prefs.noCode && !(sameDraft(state) && state.diagnosis!.probed)) {
     const shown = [lib.contrastId, lib.caseId]
       .map((cid) => cid && evidenceCase(plan!, check!, evidence!, cid))
       .filter((c): c is CaseView => !!c);
@@ -2082,9 +2097,12 @@ export async function startFollowUp(owner: string, sessionId: string) {
       defects: string[] = [],
       failedExamples: { args: string; expected: string; note: string }[] = [],
       shortcutResults: ShortcutResult[] = [],
+      formatErrors: string[] = [],
       failure = "";
-    // One proposal, then up to two corrections. A proposal whose statement is sound but whose code
-    // or cases failed is repaired in place with the exact failing call; anything else is proposed again.
+    // One proposal, then up to two corrections within the existing request budget. A proposal whose
+    // statement is sound but whose code or cases failed is repaired in place with the exact checker
+    // feedback; a malformed retry preserves the last readable proposal and exact checker feedback.
+    const RETRYABLE_FORMAT = ["invalid_output", "incomplete_output", "token_truncation"];
     for (let attempt = 0; attempt < 3 && !accepted; attempt++) {
       let requestId: string | undefined;
       const repairing = proposal && defects.length > 0 && defects.every((d) => REPAIRABLE_DEFECTS.includes(d))
@@ -2094,15 +2112,18 @@ export async function startFollowUp(owner: string, sessionId: string) {
           ? await reserveInferenceWithin(owner, "tutor_followup", 60_000)
           : await reserveInference(owner, "tutor_followup");
         let raw: unknown;
+        let validationPaths: string[] = [];
         const result = repairing
           ? await requestStructured(
               FOLLOW_REPAIR_PROMPT,
               {
                 prompt: repairing.data.variant.prompt,
+                ...(defects.includes("original_solution_still_works") ? { original_problem: parent.problem_text } : {}),
                 defects: defects.map((d) => DEFECT_ADVICE[d] ?? d),
                 shortcut: repairing.data.variant.shortcut,
                 shortcut_code: repairing.data.variant.shortcut_code,
                 shortcut_results: shortcutResults,
+                ...(formatErrors.length ? { previous_format_errors: formatErrors } : {}),
                 ...checkReport(repairing.data.plan, repairing.check),
               },
               reviewModel(),
@@ -2135,6 +2156,8 @@ export async function startFollowUp(owner: string, sessionId: string) {
             rejected_because: defects.map((d) => DEFECT_ADVICE[d] ?? d),
             previous_case_conflicts: failedExamples,
             previous_shortcut_results: shortcutResults,
+            ...(formatErrors.length ? { previous_format_errors: formatErrors } : {}),
+            ...(proposal ? { previous_proposal: { title: proposal.data.variant.title, prompt: proposal.data.variant.prompt, entry: proposal.data.plan.entry } } : {}),
           },
           reviewModel(),
           undefined,
@@ -2143,31 +2166,27 @@ export async function startFollowUp(owner: string, sessionId: string) {
         );
         if (repairing) {
           const repair = followRepairSchema.safeParse(result.output);
-          raw = repair.success
-            ? {
-                variant: {
-                  ...repairing.data.variant,
-                  shortcut_code: repair.data.shortcut_code?.trim() || repairing.data.variant.shortcut_code,
-                },
-                plan: applyRepair(repairing.data.plan, repairing.check, repair.data),
-              }
-            : null;
-        } else raw = result.output;
-        const checked = await variantDefects(
-          raw,
-          { text: parent.problem_text, plan },
-          decision,
-        );
-        const parsed = followSchema.safeParse(raw);
-        // A repair that could not be read leaves the earlier proposal and its findings in place.
-        if (parsed.success || !repairing) {
-          defects = checked.defects;
-          proposal = parsed.success && checked.check ? { data: parsed.data, check: checked.check } : null;
-          shortcutResults = checked.shortcut;
-          failedExamples = (checked.check?.cases ?? []).filter((c) => c.status === "conflict")
-            .slice(0, 3).map(({ args, expected, note }) => ({ args, expected, note }));
+          if (repair.success) {
+            raw = {
+              variant: {
+                ...repairing.data.variant,
+                shortcut_code: repair.data.shortcut_code?.trim() || repairing.data.variant.shortcut_code,
+              },
+              plan: applyRepair(repairing.data.plan, repairing.check, repair.data),
+            };
+          } else {
+            raw = null;
+            validationPaths = followIssuePaths(repair.error);
+          }
+        } else {
+          raw = result.output;
         }
-        if (!parsed.success || checked.defects.length || !checked.check) {
+        const parsed = followSchema.safeParse(raw);
+        if (!parsed.success) {
+          if (!validationPaths.length) validationPaths = followIssuePaths(parsed.error);
+          // Preserve the last readable proposal and exact checker feedback across malformed retries.
+          formatErrors = validationPaths.length ? validationPaths : ["schema:invalid_format"];
+          if (!proposal) defects = ["schema"];
           await failInference(
             requestId,
             new AppError(
@@ -2175,7 +2194,37 @@ export async function startFollowUp(owner: string, sessionId: string) {
               "Follow-up proposal rejected.",
               "invalid_output",
               {
-                validationCause: (parsed.success ? checked.defects : ["schema"]).join(","),
+                validationCause: "schema",
+                validationPaths: formatErrors,
+                model: result.model,
+                usage: result.usage,
+              },
+            ),
+          );
+          failure =
+            "The proposed problem did not pass its checks, so it was not shown.";
+          continue;
+        }
+        const checked = await variantDefects(
+          parsed.data,
+          { text: parent.problem_text, plan },
+          decision,
+        );
+        formatErrors = [];
+        defects = checked.defects;
+        proposal = checked.check ? { data: parsed.data, check: checked.check } : proposal;
+        shortcutResults = checked.shortcut;
+        failedExamples = (checked.check?.cases ?? []).filter((c) => c.status === "conflict")
+          .slice(0, 3).map(({ args, expected, note }) => ({ args, expected, note }));
+        if (checked.defects.length || !checked.check) {
+          await failInference(
+            requestId,
+            new AppError(
+              503,
+              "Follow-up proposal rejected.",
+              "invalid_output",
+              {
+                validationCause: checked.defects.join(","),
                 model: result.model,
                 usage: result.usage,
               },
@@ -2194,6 +2243,11 @@ export async function startFollowUp(owner: string, sessionId: string) {
             ? error
             : new AppError(503, "Follow-up unavailable.", "unknown");
         failure = failureNotice(e.classification, e.diagnostics.retryAfter);
+        if (RETRYABLE_FORMAT.includes(e.classification) && attempt < 2) {
+          formatErrors = [`${e.classification}: return only complete, valid JSON matching the required fields.`];
+          if (!proposal) defects = ["schema"];
+          continue;
+        }
         break;
       }
     }

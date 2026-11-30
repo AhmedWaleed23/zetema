@@ -571,6 +571,123 @@ async function main() {
       await variantDefects(FOLLOW_UPS.weakShortcut, original, target)
     ).defects.includes("shortcut_not_resisted"),
   );
+
+  // Shareable tournament tie-break regression: a stated tie-break requirement with no verifying
+  // case must be flagged as unchecked instead of falsely accepting a buggy tie-break draft, and
+  // once covered by a tie-break case the buggy draft fails while the correct draft is accepted.
+  const tournamentText =
+    "Write tally(rows) that takes match lines 'TeamA;TeamB;win|loss|draw' and returns ranked (team, points) tuples. Win = 3 pts, draw = 1 pt, loss = 0 pts. Sort by points descending; tied teams must be ordered alphabetically by team name.";
+  const tournamentRef = `def tally(rows):
+    pts = {}
+    for row in rows:
+        a, b, res = row.split(";")
+        pts.setdefault(a, 0)
+        pts.setdefault(b, 0)
+        if res == "win":
+            pts[a] += 3
+        elif res == "loss":
+            pts[b] += 3
+        elif res == "draw":
+            pts[a] += 1
+            pts[b] += 1
+    return sorted(pts.items(), key=lambda kv: (-kv[1], kv[0]))
+`;
+  const tournamentOracle = `def tally(rows):
+    scores = {}
+    for line in rows:
+        home, away, outcome = line.split(";")
+        for t in (home, away):
+            if t not in scores:
+                scores[t] = 0
+        if outcome == "win":
+            scores[home] += 3
+        elif outcome == "loss":
+            scores[away] += 3
+        else:
+            scores[home] += 1
+            scores[away] += 1
+    items = list(scores.items())
+    items.sort(key=lambda pair: pair[0])
+    items.sort(key=lambda pair: pair[1], reverse=True)
+    return items
+`;
+  const buggyTieDraft = `def tally(rows):
+    pts = {}
+    for row in rows:
+        a, b, res = row.split(";")
+        pts.setdefault(a, 0)
+        pts.setdefault(b, 0)
+        if res == "win":
+            pts[a] += 3
+        elif res == "loss":
+            pts[b] += 3
+        elif res == "draw":
+            pts[a] += 1
+            pts[b] += 1
+    return sorted(pts.items(), key=lambda kv: (-kv[1], kv[0]), reverse=False) if False else sorted(pts.items(), key=lambda kv: kv[1], reverse=True)
+`;
+  const baseTournamentPlan: Plan = {
+    title: "Tournament standings",
+    language: "python",
+    stated_language: "Python",
+    summary: "Tally match outcomes into ranked (team, points) tuples.",
+    constraints: [
+      { text: "Win = 3 pts, draw = 1 pt, loss = 0 pts, sorted by points descending.", kind: "output", source: "stated", bound: "none" },
+      { text: "Tied teams must be ordered alphabetically by team name.", kind: "output", source: "stated", bound: "none" },
+    ],
+    ambiguity: null,
+    entry: { name: "tally", params: ["rows"] },
+    reference: tournamentRef,
+    oracle: tournamentOracle,
+    alternatives: [],
+    cases: [
+      { args: "([],)", expected: "[]", source: "derived", purpose: "empty input", tests_constraints: [1] },
+      { args: "(['Alpha;Beta;win'],)", expected: "[('Alpha', 3), ('Beta', 0)]", source: "derived", purpose: "single win", tests_constraints: [1] },
+      { args: "(['Alpha;Beta;win', 'Beta;Gamma;win'],)", expected: "[('Alpha', 3), ('Beta', 3), ('Gamma', 0)]", source: "derived", purpose: "alpha already before beta", tests_constraints: [1] },
+    ],
+    compare: "sequence",
+    scaling: null,
+    concept: { name: "Composite sort keys", explanation: "Sort by primary key then secondary key." },
+    footholds: ["Try tracing two teams with equal points."],
+    steps: [{ action: "Accumulate points and sort by (-points, name).", code: tournamentRef, why: "Negative points sort descending while name sorts ascending.", contains_answer: true }],
+    decisions: [{ id: "tie-break-order", name: "ordering tied teams alphabetically", description: "Sort by descending points then ascending team name." }],
+  };
+  const weakTournamentCheck = await checkPlan(baseTournamentPlan, tournamentText);
+  assert.deepEqual(
+    weakTournamentCheck.requirementCoverage?.missing,
+    ["Tied teams must be ordered alphabetically by team name."],
+    "a plan without a case covering the stated tie-break rule flags it as uncovered",
+  );
+  const buggyOnWeak = await gatherEvidence("plan-tournament-weak", baseTournamentPlan, weakTournamentCheck, buggyTieDraft);
+  assert.equal(buggyOnWeak.passed, buggyOnWeak.total, "reproduces the miss: buggy tie-break matches all weak cases");
+  const weakVerdict = evidenceOnly({
+    plan: baseTournamentPlan, check: weakTournamentCheck, dependable: true, evidence: buggyOnWeak,
+    action: "check", draft: buggyTieDraft, message: "", selection: "", problem: tournamentText,
+    stepsShown: 0, fullShown: false, noCode: false, followUp: false, lastMove: null, hasPendingPrediction: false,
+  });
+  assert.ok(
+    weakVerdict && weakVerdict.assessment.verdict === "none" && /Tied teams must be ordered alphabetically/.test(weakVerdict.text),
+    "uncovered tie-break requirement prevents false acceptance and names what remains unchecked",
+  );
+  const coveredTournamentPlan: Plan = {
+    ...baseTournamentPlan,
+    cases: [
+      ...baseTournamentPlan.cases,
+      { args: "(['Zebra;Alpha;draw'],)", expected: "[('Alpha', 1), ('Zebra', 1)]", source: "derived", purpose: "tied teams in reverse alphabetical input order", tests_constraints: [1, 2] },
+    ],
+  };
+  const coveredCheck = await checkPlan(coveredTournamentPlan, tournamentText);
+  assert.deepEqual(coveredCheck.requirementCoverage?.missing, [], "adding the tie-break case covers all stated requirements");
+  const buggyOnCovered = await gatherEvidence("plan-tournament-covered", coveredTournamentPlan, coveredCheck, buggyTieDraft);
+  assert.ok(buggyOnCovered.passed < buggyOnCovered.total, "buggy tie-break draft now fails on the tie-break case");
+  const goodOnCovered = await gatherEvidence("plan-tournament-covered", coveredTournamentPlan, coveredCheck, tournamentRef);
+  const goodVerdict = evidenceOnly({
+    plan: coveredTournamentPlan, check: coveredCheck, dependable: true, evidence: goodOnCovered,
+    action: "check", draft: tournamentRef, message: "", selection: "", problem: tournamentText,
+    stepsShown: 0, fullShown: false, noCode: false, followUp: false, lastMove: null, hasPendingPrediction: false,
+  });
+  assert.equal(goodVerdict?.assessment.verdict, "solved", "correct tie-break draft is accepted once all stated rules are covered");
+
   console.log("tutor plan, evidence, validation and follow-up checks passed");
 }
 main().then(

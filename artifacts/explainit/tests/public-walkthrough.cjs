@@ -23,26 +23,26 @@ const isClerk = url => /clerk|\/api\/__clerk/.test(url);
         return route.continue();
       });
       await page.goto(base);
-      await page.getByRole('heading', {name:'Learn by explaining the solution.'}).waitFor();
-      await page.getByRole('heading', {name:'Solve x² = x'}).waitFor({state:'visible'});
+      await page.getByRole('heading', {name:'Ask for help without giving away the idea.'}).waitFor();
+      await page.getByRole('heading', {name:'Greatest number in a list'}).waitFor({state:'visible'});
       assert.equal(await page.getByRole('link', {name:'Try the example'}).count(), 0);
-      for (const [label, heading] of [ ['1. Solution','Find both roots'], ['2. First draft','An easy mistake to make'], ['3. Revision','Explain why both roots count'] ]) {
+      for (const [label, heading] of [ ['1. Ask about one line','Same line, narrow question'], ['2. Test your rule','Predict on a failing input'], ['3. New context','Same reasoning, different setting'] ]) {
         const button = page.getByRole('button', {name:label, exact:true});
         await button.click();
         assert.equal(await button.getAttribute('aria-pressed'), 'true');
         assert.equal(await page.locator('[aria-pressed="true"]').count(), 1);
         await page.getByRole('heading', {name:heading}).waitFor();
-        assert.equal(await page.getByText('Example feedback', {exact:true}).count(), label.startsWith('2') ? 1 : 0);
+        assert.equal(await page.getByText('Example tutor prompt', {exact:true}).count(), label.startsWith('2') ? 1 : 0);
         await page.screenshot({path:path.join(output, `${viewport.width}-stage-${label[0]}.png`), fullPage:true});
       }
-      const first = page.getByRole('button', {name:'1. Solution', exact:true});
+      const first = page.getByRole('button', {name:'1. Ask about one line', exact:true});
       await first.focus(); await page.keyboard.press('Enter');
       assert.equal(await first.getAttribute('aria-pressed'), 'true');
       await page.keyboard.press('Tab'); await page.keyboard.press('Space');
-      assert.equal(await page.getByRole('button', {name:'2. First draft',exact:true}).getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.getByRole('button', {name:'2. Test your rule',exact:true}).getAttribute('aria-pressed'), 'true');
       // Let Clerk's script retries fail without losing the selected stage.
       await page.waitForTimeout(10000);
-      assert.equal(await page.getByRole('button', {name:'2. First draft',exact:true}).getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.getByRole('button', {name:'2. Test your rule',exact:true}).getAttribute('aria-pressed'), 'true');
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
       assert.ok(width <= viewport.width, `horizontal overflow at ${viewport.width}`);
       assert.ok(blocked > 0, 'Clerk was explicitly blocked');
@@ -55,7 +55,7 @@ const isClerk = url => /clerk|\/api\/__clerk/.test(url);
       await page.getByRole('heading', {name:'Sign-in is unavailable'}).waitFor({timeout:20000});
       assert.ok(blocked > beforeRetry, 'retry should attempt Clerk again');
       await page.getByRole('link',{name:'Back to the example'}).click();
-      await page.getByRole('heading',{name:'Solve x² = x'}).waitFor();
+      await page.getByRole('heading',{name:'Greatest number in a list'}).waitFor();
       await page.getByRole('link',{name:'Join',exact:true}).click();
       await page.getByRole('heading',{name:'Sign-in is unavailable'}).waitFor({timeout:20000});
       // Direct protected URLs must never mount private pages or fetch their data.

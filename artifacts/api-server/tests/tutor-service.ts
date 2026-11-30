@@ -1970,6 +1970,143 @@ async function withoutModel() {
   }
 }
 
+async function competitionPrototype() {
+  const owner = await learner();
+  let s = await open(owner, "boundary");
+  const boundary = exercise("boundary");
+
+  // 1. Scoped hint: selected line and typed message are carried into Give me a hint and
+  //    reviewed to keep the student's key decision open.
+  let seenHintPayload: any = null;
+  handlers.tutor = (data: any) => {
+    seenHintPayload = data;
+    return {
+      move: "hint",
+      text: "Look at your selected line `hi = len(values) - 1`. Trace your loop by hand on `[3, 3, 3, 3]` with target `3` and note what `lo` and `hi` become after the first match.",
+      scope: "selected line hint",
+      quote: "hi = len(values) - 1",
+      show_cases: [],
+      run_input: "",
+      verdict: "none",
+      constraints_met: "not_assessed",
+      idea: "not_assessed",
+      decision: "",
+      decision_basis: "none",
+      preference: "none",
+      claim_returned: "",
+      claim_intended: "",
+    };
+  };
+  handlers.hintReview = () => ({
+    verdict: "useful",
+    tactic: "prediction",
+    learner_still_decides: "how to continue narrowing toward the boundary after seeing the target",
+  });
+  s = await act(owner, s, "hint", {
+    draft: boundary.drafts.midpoint!,
+    message: "Is this bound causing my bug?",
+    selection: { source: "draft", text: "hi = len(values) - 1", line: 2 },
+  });
+  handlers.tutor = undefined;
+  handlers.hintReview = undefined;
+  assert.equal(seenHintPayload?.student?.selection?.text, "hi = len(values) - 1", "selected line reaches the model on Give me a hint");
+  assert.equal(seenHintPayload?.student?.message, "Is this bound causing my bug?", "typed message reaches the model on Give me a hint");
+  assert.equal(last(s).reply?.kind, "hint");
+
+  // Solve original so follow-up opens.
+  s = await act(owner, s, "check", { draft: boundary.drafts.twoSearches! });
+  assert.equal(s.followUp.status, "available");
+
+  // 2. Follow-up recovery: failed proposal (too few verified cases, original solution still passes
+  //    those cases, shortcut fails only by error) -> malformed retry -> successful compact repair.
+  const twoParamFollow = {
+    variant: {
+      title: "Range of values at least a threshold",
+      prompt:
+        "Given a sorted list of sensor readings `readings` and a threshold `limit`, write `threshold_span(readings, limit)` that returns `(first, last)` for the first and last indices where `readings[i] >= limit`, or `(-1, -1)` if no reading reaches `limit`. Run in O(log n) time.\nExample: `threshold_span([1, 3, 5, 7], 4)` returns `(2, 3)`.",
+      same: "Finding a boundary in sorted data requires continuing the search past a match instead of stopping at the first hit.",
+      changed: "Searches for all values >= limit rather than values equal to a target.",
+      shortcut: "Return as soon as one index >= limit is found.",
+      shortcut_code:
+        "def threshold_span(readings, limit):\n    for i, x in enumerate(readings):\n        if x >= limit:\n            return (i, i)\n    return (-1, -1)\n",
+      new_prerequisites: [] as string[],
+    },
+    plan: {
+      ...FOLLOW_UPS.good.plan,
+      title: "Range of values at least a threshold",
+      summary: "Return (first, last) indices of entries >= limit in a sorted list, or (-1, -1).",
+      entry: { name: "threshold_span", params: ["readings", "limit"] },
+      reference:
+        "def threshold_span(readings, limit):\n    lo, hi = 0, len(readings)\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if readings[mid] >= limit:\n            hi = mid\n        else:\n            lo = mid + 1\n    return (lo, len(readings) - 1) if lo < len(readings) else (-1, -1)\n",
+      oracle:
+        "def threshold_span(readings, limit):\n    idx = [i for i, x in enumerate(readings) if x >= limit]\n    return (idx[0], idx[-1]) if idx else (-1, -1)\n",
+      cases: [
+        { args: "([1, 3, 5, 7], 4)", expected: "(2, 3)", source: "statement" as const, purpose: "threshold between entries; differs from equality" },
+        { args: "([2, 2, 2], 2)", expected: "(0, 2)", source: "derived" as const, purpose: "all equal" },
+        { args: "([1, 2, 3], 4)", expected: "(-1, -1)", source: "derived" as const, purpose: "none reach limit" },
+        { args: "([1, 2, 5, 6, 8], 5)", expected: "(2, 4)", source: "derived" as const, purpose: "multiple values above limit" },
+        { args: "([], 1)", expected: "(-1, -1)", source: "derived" as const, purpose: "empty list" },
+        { args: "([5], 3)", expected: "(0, 0)", source: "derived" as const, purpose: "single entry above limit" },
+      ],
+      scaling: { args: "(list(range(n)), n)", sizes: [1000, 8000, 64000] },
+    },
+  };
+  const badInitial = {
+    variant: {
+      ...twoParamFollow.variant,
+      shortcut_code: "def threshold_span(readings, limit):\n    return 1 / 0\n",
+    },
+    plan: {
+      ...twoParamFollow.plan,
+      // Only two cases where boundary's equality reference also returns the exact same tuple!
+      cases: [
+        { args: "([2, 2, 2], 2)", expected: "(0, 2)", source: "derived" as const, purpose: "all equal" },
+        { args: "([1, 2, 3], 4)", expected: "(-1, -1)", source: "derived" as const, purpose: "absent" },
+      ],
+    },
+  };
+  let followCalls = 0;
+  let repairCalls = 0;
+  let repairPayloadAfterMalformed: any = null;
+  handlers.follow = () => {
+    followCalls++;
+    return badInitial;
+  };
+  handlers.followRepair = (data: any) => {
+    repairCalls++;
+    if (repairCalls === 1) return { broken_shape: true };
+    repairPayloadAfterMalformed = data;
+    return {
+      reference: twoParamFollow.plan.reference,
+      oracle: twoParamFollow.plan.oracle,
+      cases: twoParamFollow.plan.cases,
+      shortcut_code: twoParamFollow.variant.shortcut_code,
+    };
+  };
+  await freeBudget(owner);
+  const child = await startFollowUp(owner, s.id);
+  handlers.follow = undefined;
+  handlers.followRepair = undefined;
+  assert.equal(followCalls, 1, "initial proposal sent once");
+  assert.equal(repairCalls, 2, "compact repair used for both retry after failure and retry after malformed output");
+  assert.equal(child.kind, "followup", "generated exercise published only after passing checks");
+  assert.ok(repairPayloadAfterMalformed?.prompt === twoParamFollow.variant.prompt, "preserved last readable proposal prompt across malformed retry");
+  assert.ok(Array.isArray(repairPayloadAfterMalformed?.previous_format_errors) && repairPayloadAfterMalformed.previous_format_errors.length > 0, "carried format errors from malformed retry");
+  assert.ok(
+    Array.isArray(repairPayloadAfterMalformed?.defects) &&
+      repairPayloadAfterMalformed.defects.some((d: string) => /original problem passes every test case/i.test(d)) &&
+      repairPayloadAfterMalformed.defects.some((d: string) => /only fails by raising an error/i.test(d)),
+    "preserved exact checker feedback across malformed retry",
+  );
+
+  // 3. Follow-up wording stays fixed in the API during independent practice.
+  await assert.rejects(
+    () => updateProblem(owner, child.id, { text: "Write def f(x): return x" }),
+    (err: any) => err instanceof AppError && err.status === 409 && err.classification === "followup_fixed",
+    "follow-up wording cannot be edited during independent practice",
+  );
+}
+
 async function cleanup() {
   globalThis.fetch = nativeFetch;
   for (const owner of learners) {
@@ -2006,6 +2143,7 @@ async function main() {
     ["preparation recovery", preparationRecovery],
     ["warm spell function", warmSpell],
     ["stamp card class", stampCard],
+    ["competition prototype", competitionPrototype],
     ["older sessions", legacy],
     ["no model configured", withoutModel],
   ];

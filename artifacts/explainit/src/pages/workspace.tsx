@@ -384,7 +384,7 @@ export default function WorkspacePage() {
     // A question about a line or a check brings its answer into view; a run reports under the editor.
     if (action !== "run") switchView("tutor");
   };
-  const ask = (action: "ask" | "explain") => {
+  const ask = (action: "ask" | "explain" | "hint") => {
     const text = message.trim();
     if (action === "ask" && !text && !reference) return;
     act(action, { message: text, selection: reference });
@@ -653,7 +653,7 @@ export default function WorkspacePage() {
                 Ask about “{clip(problemSel, 40)}”
               </button>
             )}
-            {editingProblem === null && (
+            {!followUp && editingProblem === null && (
               <button
                 type="button"
                 className="text-xs text-muted-foreground underline"
@@ -664,7 +664,7 @@ export default function WorkspacePage() {
               </button>
             )}
           </div>
-          {editingProblem !== null && (
+          {!followUp && editingProblem !== null && (
             <form
               className="mt-2 space-y-2"
               onSubmit={(e) => {
@@ -1072,7 +1072,8 @@ export default function WorkspacePage() {
                   ? "That completes this problem."
                   : "You solved this one."}
               </p>
-              <p className="mt-1 text-sm">
+              <PostSolveReflection sessionId={session.id} />
+              <p className="mt-2 text-sm">
                 <Link
                   href="/record"
                   className="underline"
@@ -1096,23 +1097,28 @@ export default function WorkspacePage() {
                   <ArrowRight className="h-4 w-4" aria-hidden />
                 </Link>
               ) : (
-                <button
-                  type="button"
-                  className={primary}
-                  disabled={follow.isPending}
-                  onClick={() => follow.mutate()}
-                  data-testid="button-follow-up"
-                >
-                  {follow.isPending && (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                  )}
-                  {follow.isPending
-                    ? "Preparing a new problem…"
-                    : followUp
-                      ? "Try another new problem"
-                      : "Try a new problem"}
-                  <ArrowRight className="h-4 w-4" aria-hidden />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className={primary}
+                    disabled={follow.isPending}
+                    onClick={() => follow.mutate()}
+                    data-testid="button-follow-up"
+                  >
+                    {follow.isPending && (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                    )}
+                    {follow.isPending
+                      ? "Preparing a new problem…"
+                      : followUp
+                        ? "Try another new problem"
+                        : "Try a new problem"}
+                    <ArrowRight className="h-4 w-4" aria-hidden />
+                  </button>
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    Practice applying the same reasoning in a new context, with no hint connecting the problems.
+                  </p>
+                </>
               )}
               {session.followUp.status === "unavailable" && (
                 <p
@@ -1232,7 +1238,7 @@ export default function WorkspacePage() {
               type="button"
               className="ws-link"
               disabled={modelBusy}
-              onClick={() => act("hint")}
+              onClick={() => ask("hint")}
               data-testid="button-hint"
             >
               Give me a hint
@@ -1299,6 +1305,60 @@ export default function WorkspacePage() {
         </div>
       )}
     </div>
+  );
+}
+
+function PostSolveReflection({ sessionId }: { sessionId: string }) {
+  const storageKey = `explainit:reflection:${sessionId}`;
+  const [text, setText] = useState(() => {
+    try { return localStorage.getItem(storageKey) ?? ""; } catch { return ""; }
+  });
+  const [saved, setSaved] = useState(() => {
+    try { return !!(localStorage.getItem(storageKey) ?? "").trim(); } catch { return false; }
+  });
+  useEffect(() => {
+    try {
+      const existing = localStorage.getItem(storageKey) ?? "";
+      setText(existing);
+      setSaved(!!existing.trim());
+    } catch {
+      setText("");
+      setSaved(false);
+    }
+  }, [storageKey]);
+  return (
+    <details className="mt-2 text-sm" data-testid="details-reflection">
+      <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">
+        {saved ? "Saved reflection note (optional)" : "Optional: note what made your fix work"}
+      </summary>
+      <form
+        className="mt-2 space-y-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          try { localStorage.setItem(storageKey, text.trim()); } catch { /* ignore */ }
+          setSaved(!!text.trim());
+        }}
+      >
+        <label htmlFor={`reflection-${sessionId}`} className="block text-xs text-muted-foreground">
+          Which decision made your fix work, or which part felt like your own discovery? Kept privately on this device.
+        </label>
+        <textarea
+          id={`reflection-${sessionId}`}
+          value={text}
+          onChange={(e) => { setText(e.target.value); setSaved(false); }}
+          rows={2}
+          maxLength={600}
+          placeholder="For example: starting from nums[0] instead of 0 keeps the value grounded in the input."
+          data-testid="input-reflection"
+          className="w-full rounded-lg border bg-card p-2 text-xs outline-none focus:border-primary"
+        />
+        <div className="flex items-center gap-2">
+          <button type="submit" className={quiet} data-testid="button-save-reflection">
+            {saved ? "Saved" : "Save note"}
+          </button>
+        </div>
+      </form>
+    </details>
   );
 }
 
