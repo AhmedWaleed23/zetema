@@ -1243,6 +1243,27 @@ async function preparationRecovery() {
     assert.equal(last(s).reply?.assessment?.output, "passed");
     assert.equal(s.stage, "solved");
 
+    // Two slips in how cases are written are read as intended without another request: a single
+    // argument given without its outer tuple, and an expected exception written as a constructor.
+    const f = await learner();
+    const repairsSoFar = calls.repair;
+    handlers.plan = () => ({ ...WARM_SPELL.plan, title: "Total of some values",
+      entry: { name: "total", params: ["values"] },
+      reference: "def total(values):\n    if not values:\n        raise ValueError('no values')\n    return sum(values)\n",
+      oracle: "def total(values):\n    if len(values) == 0:\n        raise ValueError('no values')\n    result = 0\n    for value in values:\n        result += value\n    return result\n",
+      cases: [
+        { args: "(1, 2, 3)", expected: "6", source: "derived", purpose: "three values" },
+        { args: "(4, 5)", expected: "9", source: "derived", purpose: "two values" },
+        { args: "(7, 8, 9, 10)", expected: "34", source: "derived", purpose: "four values" },
+        { args: "((),)", expected: "ValueError('no values')", source: "derived", purpose: "nothing to add" },
+        { args: "((0,),)", expected: "0", source: "derived", purpose: "a single zero" },
+        { args: "((-2, 2),)", expected: "0", source: "derived", purpose: "values that cancel" },
+      ] });
+    s = await openText(f, "Write total(values) that returns the sum of a tuple of numbers and raises ValueError('no values') for an empty tuple.");
+    assert.equal(calls.repair - repairsSoFar, 0);
+    assert.equal(s.plan.status, "ready");
+    assert.equal(s.plan.checkedCases, 6);
+
     // A repair that cannot help ends in a limited state that says what still works.
     const d = await learner();
     handlers.plan = () => ({ ...WARM_SPELL.plan, oracle: "def longest_warm_spell(readings, threshold):\n    raise ValueError('unfinished')\n" });
