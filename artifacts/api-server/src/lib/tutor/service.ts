@@ -495,13 +495,18 @@ function planView(planRow: PlanRow | null, state: State) {
           ? `The ${ready.checkedCases} verified test inputs all have the same expected result, which is too little to call an attempt right or wrong. Checking still shows what your code returned on them, and you can ask questions and run your code.`
           : `Only ${ready.checkedCases} distinct test inputs were verified, and a right-or-wrong judgement needs at least three. Checking still shows what your code returned on them, and you can ask questions and run your code.`,
     };
+  // When the assignment names no function or class, the learner has to be told what the checks call.
+  const text = state.versions[state.versions.length - 1]!.text;
+  const unnamed = plan.language === "python" && plan.entry && !new RegExp(`\\b${plan.entry.name}\\b`).test(text);
   return {
     ...ready,
     status: "ready" as const,
     note:
-      plan.language === "python"
-        ? ""
-        : "This task is not checked by running code; the tutor reasons about written answers.",
+      plan.language !== "python"
+        ? "This task is not checked by running code; the tutor reasons about written answers."
+        : unnamed
+          ? `Your assignment does not name a ${plan.entry!.kind === "class" ? "class" : "function"}, and checks here cannot type input for a program. To have your work checked, put it in ${plan.entry!.kind === "class" ? `a class ${plan.entry!.name}` : `a function ${plan.entry!.name}(${plan.entry!.params.join(", ")}) that returns its result`}. Check my attempt shows the exact value expected on the first input that differs.`
+          : "",
   };
 }
 
