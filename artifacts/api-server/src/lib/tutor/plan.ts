@@ -181,7 +181,7 @@ ${CLASS_CHECK_FORMAT}
 missing_starter: omit this unless the exercise relies on code from class whose contract is unavailable and would change a correct answer. When needed, list the missing function or class names and ask for the starter code in ambiguity. A class with its full relevant interface specified in the problem does not need this field.
 compare: "exact", "sequence" (lists and tuples are interchangeable) or "unordered" (order does not matter).
 scaling: when a time constraint has a bound, args is a Python expression in the variable n that builds worst-case arguments of size n as a tuple, and sizes are 3 increasing sizes small enough to run quickly. Otherwise null.
-concept: the one prerequisite idea a stuck student most likely lacks, explained with an example from a different setting than this assignment.
+concept: the one prerequisite idea a stuck student most likely lacks, explained with an example from a different setting than this assignment. Explain what the idea means and show its result on the example. It must not be the solution's method in disguise: do not say which values to keep track of, or when to update, reset or compare them.
 footholds: up to 3 first things to try that do not give the method away, most general first.
 steps: the worked solution as separate decisions. action says what to do, code contains the source lines for that step (empty array if none), why is the reason, contains_answer is true when the step alone gives away the final answer.
 decisions: the 2 to 5 reasoning decisions this task demands, each with a short id (lowercase words joined by hyphens), a name and a description. These name what a student must figure out, for example "keep searching after a match".

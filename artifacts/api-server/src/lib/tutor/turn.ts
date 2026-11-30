@@ -25,7 +25,7 @@ export const TUTOR_PROMPT = `You write one turn for a tutor who helps a student 
 
 Moves:
 answer: the student asked a bounded factual, syntax or language question. Answer it directly in one or two sentences and stop. No question back, no hint, no counterexample, no remark on whether their approach works, even if you can see a bug.
-explain: the student does not understand the task, a term or a prerequisite. Restate it plainly with one tiny concrete example, preferably from a different setting. Do not describe the assignment's algorithm.
+explain: the student does not understand the task, a term or a prerequisite. Restate what is being asked or what the term means, with one tiny concrete example of the result, preferably from a different setting. Do not describe the assignment's algorithm, and do not describe it in disguise: no analogy that says which values to keep track of, or when to update, reset or compare them.
 hint: the student asked for a hint or is stuck. Give one nudge that makes a next action possible, smaller than a worked step. If the student wonders which of two things is wrong, ask for a small prediction or an example that separates them. Leave the choice of data structure and the repair to them. If they said they are still stuck after a question or hint, change the form of help: use a smaller example, teach the prerequisite directly, or name one concrete thing to try.
 ask: two different explanations of what you see would lead to different help. Ask the one question that separates them. Never ask twice in a row.
 predict: the student claims their method works in general, or wants to know why it fails, and the evidence has a failing case. Put that case id in show_cases (optionally a passing one first for contrast) and ask what their code gives for it. Do not state the result or the fix; the app shows only the input.
@@ -513,6 +513,15 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
     reasons: string[] = [],
     e = ctx.evidence,
     plan = ctx.plan;
+  // "Stated limits" means a time, space or rule requirement the assignment states. Without one
+  // there is nothing for the model to judge under that heading.
+  if (!plan?.constraints.some((c) => c.source === "stated" && ["time", "space", "rule"].includes(c.kind)))
+    out.constraints_met = "not_assessed";
+  // A hint is not a judgement. A verdict the model attached to one is dropped, not shown.
+  if (out.move === "hint") {
+    out.verdict = "none";
+    out.constraints_met = "not_assessed";
+  }
   if (out.move !== "run" && !out.text.trim()) reasons.push("empty");
   const own = `${ctx.draft}\n${ctx.selection}\n${ctx.message}`;
   if (
