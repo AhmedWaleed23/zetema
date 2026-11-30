@@ -691,15 +691,21 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
     : { ok: true, output: out, cases, solved, assessment };
 }
 
+const HOW_IT_IS_WRITTEN =
+  /\b(?:do not|don't|must not|may not|cannot|without|not allowed|avoid|only use|must use|have to use|using only|recursi\w+|iterativ\w+|in[- ]place|built-?in|slicing|loops?|import|librar\w+|modules?|helper)\b/i;
+
 // What running the current draft settles without any model prose. Every checked input passing on a
 // dependable plan is enough to move on to a new problem. Full acceptance also needs every stated
 // requirement to be one that running code can show.
 export function runnerOutcome(ctx: TurnContext) {
   const e = ctx.evidence;
   const passing = ctx.dependable && !!e?.ran && e.total > 0 && e.passed === e.total && e.growthVerdict !== "over";
+  // A "rule" only counts as uncheckable when it restricts how the code is written. Models also file
+  // plain behaviour under that kind, and behaviour is what the checked inputs show.
   const unchecked = (ctx.plan?.constraints ?? [])
     .filter((c) => c.source === "stated" &&
-      (c.kind === "space" || c.kind === "rule" || (c.kind === "time" && e?.growthVerdict !== "within")))
+      (c.kind === "space" || (c.kind === "rule" && HOW_IT_IS_WRITTEN.test(c.text)) ||
+        (c.kind === "time" && e?.growthVerdict !== "within")))
     .map((c) => c.text.replace(/\.$/, ""));
   return { passing, unchecked, accepted: passing && !unchecked.length };
 }
