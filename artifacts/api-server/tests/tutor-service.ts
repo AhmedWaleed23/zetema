@@ -25,6 +25,7 @@ import {
   type Selection,
 } from "../src/lib/tutor/service";
 import { exercise, FOLLOW_UPS } from "./fixtures/exercises";
+import { STAMP_CARD, TANK_FOLLOW_UP, WARM_SPELL } from "./fixtures/shipping";
 import {
   scriptedFollowUp,
   scriptedPlan,
@@ -36,8 +37,8 @@ import {
 const run = `tutor-check-${randomUUID()}`;
 const learners: string[] = [];
 type Handler = (data: any) => unknown;
-const handlers: { plan?: Handler; tutor?: Handler; follow?: Handler; hintReview?: Handler; clarification?: Handler; repair?: Handler; hintRevision?: Handler } = {};
-const calls = { plan: 0, tutor: 0, follow: 0, hintReview: 0, clarification: 0, repair: 0, hintRevision: 0 };
+const handlers: { plan?: Handler; tutor?: Handler; follow?: Handler; hintReview?: Handler; clarification?: Handler; repair?: Handler; hintRevision?: Handler; followRepair?: Handler } = {};
+const calls = { plan: 0, tutor: 0, follow: 0, hintReview: 0, clarification: 0, repair: 0, hintRevision: 0, followRepair: 0 };
 const tutorPayloads: any[] = [];
 const nativeFetch = globalThis.fetch;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -76,6 +77,7 @@ function installProvider() {
           : system.startsWith("You review a proposed tutoring hint") ? "hintReview"
             : system.startsWith("Review whether an assistant needs to interrupt") ? "clarification"
               : system.startsWith("Repair the generated Python checks") ? "repair"
+                : system.startsWith("You repair the private code and checks") ? "followRepair"
                 : system.startsWith("Revise a tutoring hint") ? "hintRevision" : null;
     if (!kind) throw new Error(`unexpected prompt: ${system.slice(0, 40)}`);
     calls[kind]++;
@@ -88,7 +90,7 @@ function installProvider() {
           : kind === "hintReview"
             ? { verdict: "useful", tactic: "prediction", learner_still_decides: "which change to make" }
             : kind === "clarification" ? { verdict: "missing_requirement" }
-              : kind === "repair" || kind === "hintRevision" ? {} : scriptedFollowUp(data);
+              : kind === "repair" || kind === "hintRevision" || kind === "followRepair" ? {} : scriptedFollowUp(data);
     const output = await (handlers[kind] ? handlers[kind]!(data) : fallback);
     if (output instanceof Response) return output;
     if (typeof output === "string")
@@ -713,7 +715,7 @@ async function conversations() {
   const firstHelp = last(u).reply!.text;
   u = await act(c, u, "ask", { message: "idk what you mean" });
   assert.notEqual(last(u).reply!.text, firstHelp);
-  assert.match(last(u).reply!.text, /Compare the inputs/);
+  assert.match(last(u).reply!.text, /Compare the call first_last\(/);
   assert.match(last(u).reply!.text, /\[\]/, "the contrast includes a concrete empty-list case");
   // C05: a narrow question about the signature is answered from the draft itself.
   u = await act(c, u, "ask", {
@@ -790,6 +792,7 @@ async function evidence() {
     "not_yet",
     "a valid method is not rejected for differing from the reference",
   );
+  assert.equal(s.stage, "solved", "every check and the measured limit passing accepts a valid method without the model's verdict");
   handlers.tutor = () => ({
     ...scriptedTutor({
       student: { request: "check" },
@@ -799,7 +802,7 @@ async function evidence() {
   });
   s = await act(a, s, "check", { draft: boundary.drafts.midpoint! });
   handlers.tutor = undefined;
-  assert.equal(s.stage, "working", "a wrong solution is never accepted");
+  assert.notEqual(last(s).reply?.assessment?.verdict, "solved", "a wrong solution is never accepted");
   assert.equal(last(s).reply?.assessment?.output, "failed");
   assert.equal(last(s).reply?.cases[0]?.outcome, "mismatch");
   s = await act(a, s, "check", { draft: boundary.drafts.syntaxError! });
@@ -1045,7 +1048,7 @@ async function protectedHints() {
     handlers.tutor = proposal("hint", first.text);
     s = await act(owner, s, "hint");
     assert.equal(calls.hintReview, before, "a word-for-word repeat requires no extra inference");
-    assert.match(last(s).reply!.text, /Compare the inputs/);
+    assert.match(last(s).reply!.text, /Compare the call first_last\(/);
     assert.notEqual(last(s).reply!.text, first.text);
     // A useful customized hint can pass, then a paraphrase using the same tactic cannot.
     const custom = "Picture a row of lockers with identical labels. What would count as finding both ends of one group?";
@@ -1065,7 +1068,7 @@ async function protectedHints() {
     const offline = await act(owner, fresh, "hint");
     assert.equal(last(offline).reply!.text, first.text);
     const again = await act(owner, offline, "hint");
-    assert.match(last(again).reply!.text, /Compare the inputs/);
+    assert.match(last(again).reply!.text, /Compare the call first_last\(/);
     const partial = await act(owner, again, "ask", {
       draft: "lo = 0", message: "One small hint without naming the method.",
     });
@@ -1169,6 +1172,294 @@ async function hintRevisionAtLimit() {
     delete handlers.hintReview;
     if (previous === undefined) delete process.env.EXPLAINIT_LOCAL_UNCAPPED_INFERENCE;
     else process.env.EXPLAINIT_LOCAL_UNCAPPED_INFERENCE = previous;
+  }
+}
+
+async function openText(owner: string, text: string) {
+  const submission = await confirmSubmission(owner, text);
+  await freeBudget(owner);
+  return ready(owner, (await startSession(owner, { submissionId: submission.id })).id);
+}
+
+// Shipping audit: a plan that fails validation or its own checks is corrected with the exact
+// failure as feedback, and a failure that persists leaves an honest state with the draft kept.
+async function preparationRecovery() {
+  const before = { ...calls };
+  const plans: any[] = [], repairs: any[] = [];
+  try {
+    // One schema failure: the next attempt is told which fields failed.
+    const a = await learner();
+    handlers.plan = (data) => {
+      plans.push(data);
+      return plans.length === 1 ? { ...WARM_SPELL.plan, compare: "loosely", steps: [] } : WARM_SPELL.plan;
+    };
+    let s = await openText(a, WARM_SPELL.text);
+    assert.equal(calls.plan - before.plan, 2, "a schema failure is retried once without a click");
+    assert.equal(plans[0].previous_attempt_rejected, undefined);
+    assert.ok(plans[1].previous_attempt_rejected.failed_fields.some((f: string) => f.startsWith("compare")));
+    assert.ok(plans[1].previous_attempt_rejected.failed_fields.some((f: string) => f.startsWith("steps")));
+    assert.equal(s.plan.status, "ready");
+    assert.equal(s.plan.canCheck, true);
+
+    // One wrong reference: the repair is told what the reference returned on a named case.
+    const b = await learner();
+    handlers.plan = () => ({ ...WARM_SPELL.plan, reference: "def longest_warm_spell(readings, threshold):\n    return readings\n" });
+    handlers.repair = (data) => {
+      repairs.push(data);
+      return { reference: WARM_SPELL.plan.reference, cases: [] };
+    };
+    s = await openText(b, `${WARM_SPELL.text} `);
+    assert.equal(repairs.length, 1);
+    assert.match(repairs[0].cases[0].note, /The reference returned \[.*\] where 3 was expected/);
+    assert.equal(repairs[0].cases[0].status, "conflict");
+    assert.equal(s.plan.status, "ready");
+    assert.equal(s.plan.checkedCases, WARM_SPELL.plan.cases.length, "cases the first reference failed are verified against the corrected one");
+    assert.equal(s.plan.stepsAvailable, true);
+    s = await act(b, s, "check", { draft: WARM_SPELL.drafts.countsAll });
+    assert.equal(last(s).reply?.assessment?.output, "failed");
+    assert.equal(s.stage, "working");
+    s = await act(b, s, "step");
+    assert.match(JSON.stringify(last(s).reply?.steps), /run = 0/, "the worked solution shown is the one that passed the checks");
+    s = await act(b, s, "check", { draft: WARM_SPELL.drafts.correct });
+    assert.equal(last(s).reply?.assessment?.output, "passed");
+    assert.equal(s.stage, "solved");
+
+    // One sparse class plan: the repair is told which operations have no check.
+    const c = await learner();
+    repairs.length = 0;
+    handlers.plan = () => ({ ...STAMP_CARD.plan, cases: STAMP_CARD.plan.cases.slice(0, 1) });
+    handlers.repair = (data) => {
+      repairs.push(data);
+      return { cases: STAMP_CARD.plan.cases, required_operations: STAMP_CARD.plan.required_operations };
+    };
+    s = await openText(c, STAMP_CARD.text);
+    assert.equal(repairs.length, 1);
+    assert.deepEqual(repairs[0].missing_operations, ["redeem"]);
+    assert.equal(s.plan.status, "ready");
+    s = await act(c, s, "check", { draft: STAMP_CARD.drafts.noReset });
+    assert.equal(last(s).reply?.assessment?.output, "failed");
+    assert.match(last(s).reply?.cases[0]?.input ?? "", /redeem\(\)/, "the failing check observes state after a redemption");
+    s = await act(c, s, "check", { draft: STAMP_CARD.drafts.correct });
+    assert.equal(last(s).reply?.assessment?.output, "passed");
+    assert.equal(s.stage, "solved");
+
+    // Two slips in how cases are written are read as intended without another request: a single
+    // argument given without its outer tuple, and an expected exception written as a constructor.
+    const f = await learner();
+    const repairsSoFar = calls.repair;
+    handlers.plan = () => ({ ...WARM_SPELL.plan, title: "Total of some values",
+      entry: { name: "total", params: ["values"] },
+      reference: "def total(values):\n    if not values:\n        raise ValueError('no values')\n    return sum(values)\n",
+      oracle: "def total(values):\n    if len(values) == 0:\n        raise ValueError('no values')\n    result = 0\n    for value in values:\n        result += value\n    return result\n",
+      cases: [
+        { args: "(1, 2, 3)", expected: "6", source: "derived", purpose: "three values" },
+        { args: "(4, 5)", expected: "9", source: "derived", purpose: "two values" },
+        { args: "(7, 8, 9, 10)", expected: "34", source: "derived", purpose: "four values" },
+        { args: "((),)", expected: "ValueError('no values')", source: "derived", purpose: "nothing to add" },
+        { args: "((0,),)", expected: "0", source: "derived", purpose: "a single zero" },
+        { args: "((-2, 2),)", expected: "0", source: "derived", purpose: "values that cancel" },
+      ] });
+    s = await openText(f, "Write total(values) that returns the sum of a tuple of numbers and raises a ValueError for an empty tuple.");
+    assert.equal(calls.repair - repairsSoFar, 0);
+    assert.equal(s.plan.status, "ready");
+    assert.equal(s.plan.checkedCases, 6);
+    // The assignment quotes no message, so a student's own wording of the error is not held against them.
+    s = await act(f, s, "check", { draft: "def total(values):\n    if not values:\n        raise ValueError('nothing to add')\n    return sum(values)\n" });
+    assert.equal(last(s).reply?.assessment?.output, "passed");
+    s = await act(f, s, "check", { draft: "def total(values):\n    if not values:\n        raise KeyError('nothing to add')\n    return sum(values)\n" });
+    assert.equal(last(s).reply?.assessment?.output, "failed");
+
+    // A repair that cannot help ends in a limited state that says what still works.
+    const d = await learner();
+    handlers.plan = () => ({ ...WARM_SPELL.plan, oracle: "def longest_warm_spell(readings, threshold):\n    raise ValueError('unfinished')\n" });
+    handlers.repair = () => ({ cases: [] });
+    const repairsBefore = calls.repair;
+    s = await openText(d, `${WARM_SPELL.text}  `);
+    assert.equal(calls.repair - repairsBefore, 1, "a repair that changes nothing is not repeated");
+    assert.equal(s.plan.status, "limited");
+    assert.equal(s.plan.canCheck, false);
+    assert.match(s.plan.note, /ask questions|Run/);
+
+    // A persistent provider error: one automatic retry, then a retryable failure with the draft kept.
+    const e = await learner();
+    const plansBefore = calls.plan;
+    handlers.plan = () => Response.json({ error: { message: "Upstream error" } }, { status: 502 });
+    s = await openText(e, `${WARM_SPELL.text}   `);
+    assert.equal(calls.plan - plansBefore, 2);
+    assert.equal(s.plan.status, "failed");
+    assert.equal(s.plan.retryable, true);
+    s = await saveDraft(e, s.id, WARM_SPELL.drafts.countsAll, s.revision);
+    handlers.plan = () => WARM_SPELL.plan;
+    await freeBudget(e);
+    s = await ready(e, (await retryPlan(e, s.id)).id);
+    assert.equal(s.plan.status, "ready");
+    assert.equal(s.draft, WARM_SPELL.drafts.countsAll);
+  } finally {
+    delete handlers.plan;
+    delete handlers.repair;
+  }
+}
+
+async function warmSpell() {
+  const owner = await learner();
+  handlers.plan = () => WARM_SPELL.plan;
+  try {
+    let s = await openText(owner, `${WARM_SPELL.text}\n`);
+    // A blank start gets an explanation, not a diagnosis.
+    s = await act(owner, s, "explain");
+    assert.equal(last(s).status, "delivered");
+    assert.equal(last(s).reply?.kind, "explain");
+
+    // An ordinary typed request for something to trace is a hint request. When the model's reply
+    // and its one revision are both unusable, the prepared hint names a real input of this problem
+    // and leaves the reset decision open.
+    const before = { ...calls };
+    handlers.tutor = (data) => ({ ...scriptedTutor(data), move: "predict", text: "What does your code give here?", show_cases: [] });
+    handlers.hintRevision = () => ({});
+    s = await act(owner, s, "ask", { draft: WARM_SPELL.drafts.countsAll, message: "Can you give me a small input to trace?" });
+    assert.equal(calls.tutor - before.tutor, 1);
+    assert.equal(calls.hintRevision - before.hintRevision, 1, "the exact rejection reaches one revision request");
+    let reply = last(s).reply!;
+    assert.equal(reply.kind, "hint");
+    assert.equal(reply.basis, "prepared");
+    assert.match(reply.text, /longest_warm_spell\(\[/, "the hint names a real call for this problem");
+    assert.equal(reply.notice, undefined, "a grounded hint carries no failure notice");
+    assert.equal(/run = 0|reset|start over/i.test(reply.text), false, "the reset decision is left to the student");
+    // A second hint on the same draft changes the teaching action.
+    s = await act(owner, s, "hint");
+    assert.notEqual(last(s).reply?.text, reply.text);
+    delete handlers.tutor;
+    delete handlers.hintRevision;
+
+    // A wrong draft with unusable model prose still shows what ran and unlocks nothing.
+    handlers.tutor = () => "this is not JSON";
+    const tutorBefore = calls.tutor;
+    s = await act(owner, s, "check");
+    assert.equal(calls.tutor - tutorBefore, 2, "an unusable assessment is asked for once more");
+    reply = last(s).reply!;
+    assert.equal(reply.basis, "evidence");
+    assert.equal(reply.assessment?.output, "failed");
+    assert.equal(s.followUp.status, "none");
+    await assert.rejects(startFollowUp(owner, s.id), is409);
+
+    // A check that the model answers with a hint still reports what the run showed.
+    handlers.tutor = (data) => ({ ...scriptedTutor(data), move: "hint", text: "Try another input.", verdict: "none", show_cases: [] });
+    s = await act(owner, s, "check");
+    assert.equal(last(s).reply?.kind, "assess");
+    assert.equal(last(s).reply?.assessment?.output, "failed");
+    // A failed check never tells the student the repair, even when the model's reply does.
+    handlers.tutor = (data) => ({ ...scriptedTutor(data), move: "assess", verdict: "not_yet",
+      text: "Your count never starts over. Try setting it back to zero when a reading is too low." });
+    const assessBefore = calls.tutor;
+    s = await act(owner, s, "check");
+    assert.equal(calls.tutor - assessBefore, 2);
+    assert.equal(last(s).reply?.basis, "evidence");
+    assert.equal(/setting it back|zero when/.test(last(s).reply?.text ?? ""), false);
+    assert.equal(last(s).reply?.cases[0]?.outcome, "mismatch");
+    handlers.tutor = () => "this is not JSON";
+
+    // Every verified check passing is enough, whatever the model's prose did.
+    s = await act(owner, s, "check", { draft: WARM_SPELL.drafts.correct });
+    reply = last(s).reply!;
+    assert.equal(reply.basis, "evidence");
+    assert.equal(reply.assessment?.output, "passed");
+    assert.equal(reply.assessment?.passed, WARM_SPELL.plan.cases.length);
+    assert.equal(reply.assessment?.verdict, "solved");
+    assert.equal(s.stage, "solved");
+    assert.equal(s.followUp.status, "available");
+
+    // A stated requirement that running code cannot show keeps acceptance separate from practice.
+    const ruled = await learner();
+    handlers.plan = () => ({ ...WARM_SPELL.plan, constraints: [
+      { text: "Do not use slicing.", kind: "rule", source: "stated", bound: "none" },
+    ] });
+    let r = await openText(ruled, `${WARM_SPELL.text} Do not use slicing.`);
+    r = await act(ruled, r, "check", { draft: WARM_SPELL.drafts.correct });
+    assert.equal(last(r).reply?.assessment?.verdict, "none");
+    assert.match(last(r).reply?.text ?? "", /Do not use slicing/);
+    assert.equal(r.stage, "working");
+    assert.equal(r.followUp.status, "available", "passing every check opens a new problem");
+    // A later failing draft does not take back what the passing run opened, and is not accepted.
+    r = await act(ruled, r, "check", { draft: WARM_SPELL.drafts.countsAll });
+    assert.equal(last(r).reply?.assessment?.output, "failed");
+    assert.equal(r.stage, "working");
+    assert.equal(r.followUp.status, "available");
+  } finally {
+    delete handlers.plan;
+    delete handlers.tutor;
+    delete handlers.hintRevision;
+  }
+}
+
+async function stampCard() {
+  const owner = await learner();
+  handlers.plan = () => STAMP_CARD.plan;
+  try {
+    let s = await openText(owner, `${STAMP_CARD.text}\n`);
+    assert.equal(s.plan.status, "ready");
+    // The audit's wording, with a no-code boundary: a sequence of calls, described in words.
+    handlers.tutor = (data) => ({ ...scriptedTutor(data), move: "hint", text: "Think about what redeem should do.", show_cases: [] });
+    handlers.hintReview = () => ({ verdict: "too_vague", tactic: "subgoal", learner_still_decides: "" });
+    handlers.hintRevision = () => ({});
+    s = await act(owner, s, "ask", {
+      draft: STAMP_CARD.drafts.noReset,
+      message: "Can you give me a short sequence of calls to trace? No code please, just words.",
+    });
+    let reply = last(s).reply!;
+    assert.equal(last(s).status, "delivered");
+    assert.equal(reply.kind, "hint");
+    assert.match(reply.text, /start with StampCard\(2\)/);
+    assert.match(reply.text, /stamp\(\)/);
+    assert.equal(/\w+ = /.test(reply.text), false, "the sequence is given in words");
+    assert.equal(reply.notice, undefined);
+    assert.equal(/count = 0|reset/i.test(reply.text), false);
+    delete handlers.tutor;
+    delete handlers.hintReview;
+    delete handlers.hintRevision;
+
+    s = await act(owner, s, "check");
+    assert.equal(last(s).reply?.assessment?.output, "failed");
+    s = await act(owner, s, "check", { draft: STAMP_CARD.drafts.correct });
+    assert.equal(s.stage, "solved");
+
+    // A shortcut that crashes is repaired in place: the repair receives the exact call and error.
+    const repairs: any[] = [];
+    const before = { ...calls };
+    handlers.follow = () => ({
+      ...TANK_FOLLOW_UP,
+      variant: { ...TANK_FOLLOW_UP.variant, shortcut_code: "def WaterTank(capacity):\n    return capacity\n" },
+    });
+    handlers.followRepair = (data) => {
+      repairs.push(data);
+      return { cases: [], shortcut_code: TANK_FOLLOW_UP.variant.shortcut_code };
+    };
+    await freeBudget(owner);
+    let f = await startFollowUp(owner, s.id);
+    assert.equal(calls.follow - before.follow, 1);
+    assert.equal(calls.followRepair - before.followRepair, 1);
+    assert.match(repairs[0].shortcut_results[0].error, /AttributeError|TypeError/);
+    assert.match(repairs[0].shortcut_results[0].input, /WaterTank\(/);
+    assert.ok(repairs[0].defects.length);
+    assert.equal(f.kind, "followup");
+    assert.equal(f.plan.status, "ready");
+    assert.equal(f.problem.title, TANK_FOLLOW_UP.variant.title);
+    assert.equal(/StampCard|redeem|shortcut/i.test(wire(f)), false);
+    // The first attempt on the new problem is recorded before any help, and later help stays separate.
+    f = await act(owner, f, "check", { draft: TANK_FOLLOW_UP.variant.shortcut_code });
+    assert.equal(last(f).reply?.assessment?.output, "failed");
+    f = await act(owner, f, "hint");
+    const record = GetLearningRecordResponse.parse(await learningRecord(owner));
+    const entry = record.entries.find((x) => x.sessionId === f.id)!;
+    assert.equal(entry.firstAttempt?.unaided, true);
+    assert.match(entry.observation ?? "", /before any help from this app/);
+    assert.ok(entry.notes.some((n) => /Help shown after the first attempt/.test(n)));
+  } finally {
+    delete handlers.plan;
+    delete handlers.tutor;
+    delete handlers.hintReview;
+    delete handlers.hintRevision;
+    delete handlers.follow;
+    delete handlers.followRepair;
   }
 }
 
@@ -1712,6 +2003,9 @@ async function main() {
     ["protected hints", protectedHints],
     ["hint revision", hintRevision],
     ["hint revision at the request limit", hintRevisionAtLimit],
+    ["preparation recovery", preparationRecovery],
+    ["warm spell function", warmSpell],
+    ["stamp card class", stampCard],
     ["older sessions", legacy],
     ["no model configured", withoutModel],
   ];

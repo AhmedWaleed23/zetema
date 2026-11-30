@@ -57,6 +57,20 @@ export async function reserveInference(authorId: string, kind: string, model = r
   } catch (e) { await client.query("ROLLBACK"); throw e; }
   finally { client.release(); }
 }
+// Work the learner is not waiting to read (plan repair, a repaired new problem) may wait out the
+// per-minute cap once instead of failing. Daily caps and the paid ceilings are never waited on.
+export async function reserveInferenceWithin(authorId: string, kind: string, maxWaitMs: number) {
+  try { return await reserveInference(authorId, kind); }
+  catch (error) {
+    const scopes = error instanceof AppError && error.classification === "application_rate_limit"
+      ? error.diagnostics.limitScopes as string[] : [];
+    const wait = scopes.length && scopes.every((scope) => scope === "per-user rolling minute")
+      ? Number((error as AppError).diagnostics.retryAfter) * 1000 : NaN;
+    if (!(wait <= maxWaitMs)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, wait + 250));
+    return reserveInference(authorId, kind);
+  }
+}
 export async function finishInference(id: string, result: { model: string; usage: unknown }) {
   await pool.query("UPDATE inference_requests SET status='success',model=$2,usage=$3 WHERE id=$1", [id,result.model,JSON.stringify(result.usage)]);
 }

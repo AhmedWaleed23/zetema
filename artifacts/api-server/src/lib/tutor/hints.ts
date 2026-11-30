@@ -7,6 +7,7 @@ import {
   failInference,
 } from "../inference-budget";
 import type { TurnContext } from "./turn";
+import type { PlanCase } from "./plan";
 
 const tactics = [
   "prediction",
@@ -17,7 +18,9 @@ const tactics = [
   "clarification",
 ] as const;
 export type HintTactic = (typeof tactics)[number];
-type Hint = { tactic: HintTactic; text: string };
+// grounded: the text names a real input of this problem, a line of this draft or a control of the
+// workspace, so it stands on its own without a notice.
+type Hint = { tactic: HintTactic; text: string; grounded: boolean };
 export type PreviousHint = { tactic?: HintTactic; text: string };
 
 // A direct factual check can mention hints purely to decline them.
@@ -34,8 +37,20 @@ const nextStepRequest = new RegExp([
   String.raw`\bpoint me (?:to|toward)\s+${boundedStep}`,
 ].join("|"));
 
+// "a short sequence of calls to trace", "an input I can try", "something to walk through".
+const material = String.raw`(?:inputs?|cases?|examples?|calls?|sequences?|operations?|values?|lists?|tests?|something|anything)`;
+const traceRequest = new RegExp([
+  String.raw`\b(?:give|suggest|show|offer|pick|choose|make)\b[^.!?\n]{0,85}\b${material}\b[^.!?\n]{0,40}\b(?:to|(?:that |which )?(?:i|we)\s+(?:could|can|should))\s+(?:trace|try|predict|walk through|step through|test|work through)\b`,
+  String.raw`\bwhat(?:'s| is| would be)\s+(?:a|an|one)\s+(?:good |small |short |simple )*${material}\b[^.!?\n]{0,40}\b(?:to|(?:i|we)\s+(?:could|can|should))\s+(?:trace|try|predict|walk through|step through|test)\b`,
+].join("|"));
+
+export function requestsTrace(message: string) {
+  return traceRequest.test(message.toLowerCase().replaceAll("’", "'"));
+}
+
 export function requestsConcreteStep(message: string) {
-  return nextStepRequest.test(message.toLowerCase().replaceAll("’", "'"));
+  const words = message.toLowerCase().replaceAll("’", "'");
+  return nextStepRequest.test(words) || traceRequest.test(words);
 }
 
 export function requestsHint(
@@ -51,7 +66,6 @@ export function requestsHint(
     /\b(?:one|a|another|next|small|just a) (?:small |little )?(?:hint|nudge)\b|\bhint (?:please|without|about)\b|^(?:hint|still stuck|i(?:'m| am) still stuck)[.!? ]*$/.test(
       words,
     ) ||
-    /\b(?:give|suggest|show)\b[^.!?\n]{0,85}\b(?:inputs?|cases?|examples?)\s+(?:for me\s+)?to\s+(?:trace|try|predict)\b/.test(words) ||
     requestsConcreteStep(words) ||
     (followsHint &&
       /^(?:that (?:didn't|did not|doesn't) help|i (?:still )?don't (?:understand|get it)|what do you mean)[.!? ]*$/.test(
@@ -65,11 +79,34 @@ const normalize = (s: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+const declinesExamples = (message: string) =>
+  /\b(?:no|without|avoid|skip) (?:any )?(?:examples?|inputs?)|(?:don't|don’t|do not) (?:give|show|use)(?: me)? (?:any |an? )?(?:examples?|inputs?)/i.test(message);
+const declinesCode = (message: string) =>
+  /\b(?:no|without|avoid|skip) (?:any )?code|(?:don't|don’t|do not) (?:give|show|use|write)(?: me)? (?:any )?code/i.test(message);
+
+// How one planned input reads in a hint. With a no-code preference the calls are named in words.
+function describeInput(ctx: TurnContext, test: PlanCase, plain: boolean) {
+  if (test.scenario) {
+    const said = (line: string) => plain
+      ? line.replace(/^\w+\s*=\s*/, "start with ").replace(/^\w+\./, "")
+      : line;
+    return `these calls in order: ${test.scenario.setup.map(said).join("; ")}; then look at ${said(test.scenario.observe)}`;
+  }
+  const args = test.args.trim().replace(/^\(([\s\S]*)\)$/, "$1").replace(/,\s*$/, "");
+  const member = test.member ? `.${test.member}${test.member_args ?? ""}` : "";
+  return plain || !ctx.plan?.entry ? `the input ${args}${member}` : `the call ${ctx.plan.entry.name}(${args})${member}`;
+}
+
 export function planHints(ctx: TurnContext, previous: PreviousHint[]): Hint[] {
   const options: Hint[] = [];
-  const samples = (ctx.check?.cases ?? []).filter(
-    (c) => c.status === "verified" && c.args.length < 90,
-  );
+  const short = (c: PlanCase) => c.args.length < (c.scenario ? 260 : 90);
+  const verified = (ctx.check?.cases ?? []).filter((c) => c.status === "verified" && short(c));
+  // Without a verified case, an input the plan proposed can still be thought through by hand. It is
+  // labelled as not run and its expected result is never shown.
+  const hypothetical = !verified.length;
+  const samples = hypothetical
+    ? (ctx.check?.cases ?? []).filter((c) => short(c) && !c.note.startsWith("Generated test could not be read"))
+    : verified;
   // A stated base case often has its answer printed in the assignment. Save it
   // for a contrast, unless it actually distinguishes the learner's draft.
   const ordinary = samples.filter(c =>
@@ -80,11 +117,11 @@ export function planHints(ctx: TurnContext, previous: PreviousHint[]): Hint[] {
     ordinary[0] ??
     samples[0];
   const other = samples.find((c) => c.args !== sample?.args);
-  const useSamples =
-    !ctx.noCode &&
-    !/\b(?:no|without|avoid|skip) (?:any )?(?:code|examples?|inputs?)|(?:don't|don’t|do not) (?:give|show|use|write)(?: me)? (?:any |an? )?(?:code|examples?|inputs?)/i.test(
-      ctx.message,
-    );
+  // A no-code preference still allows an input or a sequence of calls described in words when the
+  // learner asks for something to trace.
+  const plain = ctx.noCode || declinesCode(ctx.message);
+  const useSamples = !declinesExamples(ctx.message) && (!plain || requestsTrace(ctx.message));
+  const label = hypothetical ? "This one has not been run, so treat it as a made-up example. " : "";
   const anchor = (
     ctx.selection ||
     ctx.draft.trim().split("\n").at(-1) ||
@@ -93,29 +130,42 @@ export function planHints(ctx: TurnContext, previous: PreviousHint[]): Hint[] {
   if (ctx.draft.trim())
     options.push({
       tactic: "self_explanation",
+      grounded: !!ctx.selection || (!plain && !!anchor && anchor.length <= 90),
       text: ctx.selection
         ? "In your own words, what should the part you selected accomplish, and what has your draft already established when it reaches that point?"
-        : useSamples && anchor && anchor.length <= 90
-          ? `You have “${anchor}”. ${sample ? `Trace that part using ${sample.args}.` : "Trace that part on one small input."} What does it tell you, and what do you still need to decide?`
+        : !plain && anchor && anchor.length <= 90
+          ? `You have “${anchor}”. ${sample && useSamples ? `Trace that part using ${describeInput(ctx, sample, false)}.` : "Trace that part on one small input."} What does it tell you, and what do you still need to decide?`
           : "At the last part of your draft that you trust, what do you already know? What is one piece of information you still need to finish?",
     });
   if (sample && useSamples)
     options.push({
       tactic: "prediction",
-      text: `For the input ${sample.args}, what result would you expect by hand? Write down the first choice you made to get it.`,
+      grounded: true,
+      text: `${label}By hand, trace ${describeInput(ctx, sample, plain)}. What result would you expect, and what is the first choice you made to get it?`,
     });
   if (sample && other && useSamples)
     options.push({
       tactic: "contrast",
-      text: `Compare the inputs ${sample.args} and ${other.args}. Which difference matters to the result the problem asks for?`,
+      grounded: true,
+      text: `${label}Compare ${describeInput(ctx, sample, plain)} with ${describeInput(ctx, other, plain)}. Which difference matters to the result the problem asks for?`,
     });
+  // After several hints on an unchanged draft another general prompt helps nobody; say what else
+  // the workspace offers instead.
+  if (previous.length >= 2)
+    return [...options, {
+      tactic: "clarification" as const,
+      grounded: true,
+      text: "You have had several hints on this version of your draft, so a different kind of help may serve you better now. Change the draft and use Check my attempt to see which inputs still differ, run one input of your own, or use Show one step to see the first worked step.",
+    }].filter((h) => h.tactic === "clarification" || !previous.some((p) => p.tactic === h.tactic || normalize(p.text) === normalize(h.text)));
   options.push(
     {
       tactic: "subgoal",
+      grounded: false,
       text: "Set the full solution aside for a moment. Pick the smallest case you find interesting and write down what would count as a correct answer for just that case.",
     },
     {
       tactic: "clarification",
+      grounded: false,
       text: "Where does your reasoning first become uncertain: understanding what the problem asks, choosing a first move, or checking a move you already tried?",
     },
   );

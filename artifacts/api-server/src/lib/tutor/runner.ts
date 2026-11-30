@@ -22,6 +22,7 @@ export type Call = {
   observeArgument?: number;
   classCase?: { member?: string; memberArgs?: string };
   observeError?: boolean;
+  errorTypeOnly?: boolean;
   scenario?: CheckScenario;
   scenarioEntry?: string;
 };

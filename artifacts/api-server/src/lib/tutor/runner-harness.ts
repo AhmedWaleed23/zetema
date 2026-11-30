@@ -426,7 +426,10 @@ def _entry(raw):
                         want = call["expected"]
                     if call.get("observeError") and not (isinstance(want, tuple) and len(want) == 2 and all(isinstance(part, str) for part in want)):
                         raise ValueError("An expected exception needs a type name and message")
-                    item["match"] = bool(_same(value, want, call.get("compare", "sequence")))
+                    if call.get("observeError") and call.get("errorTypeOnly"):
+                        item["match"] = isinstance(value, tuple) and value[0] == want[0]
+                    else:
+                        item["match"] = bool(_same(value, want, call.get("compare", "sequence")))
                 except BaseException as exc:
                     item["match"] = None
                     item["expectedError"] = str(exc)[:200]

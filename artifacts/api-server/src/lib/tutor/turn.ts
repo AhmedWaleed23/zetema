@@ -25,12 +25,12 @@ export const TUTOR_PROMPT = `You write one turn for a tutor who helps a student 
 
 Moves:
 answer: the student asked a bounded factual, syntax or language question. Answer it directly in one or two sentences and stop. No question back, no hint, no counterexample, no remark on whether their approach works, even if you can see a bug.
-explain: the student does not understand the task, a term or a prerequisite. Restate it plainly with one tiny concrete example, preferably from a different setting. Do not describe the assignment's algorithm.
+explain: the student does not understand the task, a term or a prerequisite. Restate what is being asked or what the term means, with one tiny concrete example of the result, preferably from a different setting. Do not describe the assignment's algorithm, and do not describe it in disguise: no analogy that says which values to keep track of, or when to update, reset or compare them.
 hint: the student asked for a hint or is stuck. Give one nudge that makes a next action possible, smaller than a worked step. If the student wonders which of two things is wrong, ask for a small prediction or an example that separates them. Leave the choice of data structure and the repair to them. If they said they are still stuck after a question or hint, change the form of help: use a smaller example, teach the prerequisite directly, or name one concrete thing to try.
 ask: two different explanations of what you see would lead to different help. Ask the one question that separates them. Never ask twice in a row.
 predict: the student claims their method works in general, or wants to know why it fails, and the evidence has a failing case. Put that case id in show_cases (optionally a passing one first for contrast) and ask what their code gives for it. Do not state the result or the fix; the app shows only the input.
 review_prediction: the student explicitly offers an answer to the pending prediction. Compare it with the result; leave the repair to the student.
-assess: the student asked whether their attempt is right, or submitted it for checking. Say what the evidence shows and one concrete reason tied to their work. Accept every correct method the assignment permits, including ones unlike the reference. Results on tested inputs, meeting a stated limit such as running time, and giving a general justification are separate things; say which ones you are speaking about. You may put one failing case id in show_cases; the app displays its input, expected and returned values.
+assess: the student asked whether their attempt is right, or submitted it for checking. Say what the evidence shows and one concrete reason tied to their work. Accept every correct method the assignment permits, including ones unlike the reference. Results on tested inputs, meeting a stated limit such as running time, and giving a general justification are separate things; say which ones you are speaking about. You may put one failing case id in show_cases; the app displays its input, expected and returned values. When the attempt fails, say which input fails and what the code did there, and stop: never say how to change the code, not even as a suggestion.
 run: the student asked what their code does on a specific input. Put a Python call expression in run_input; the app runs it and shows the real result.
 
 Rules:
@@ -50,6 +50,8 @@ Rules:
 - When independent_practice is true, never mention an earlier problem or name the skill being practised.
 - If the plan is missing or not dependable, answer what you can and do not give a verdict.
 - If the learner asks for an input to trace and there is no verified case to display, offer one small hypothetical input in plain words. Use move hint and leave show_cases empty. Ask for a prediction without giving the expected result or the repair.
+- A request for something to trace (an input, an example, a short sequence of calls) is a hint request. Name the actual input or calls from this problem. With a no-code preference, describe them in words instead of withholding them.
+- When previous_reply_rejected is present, your last reply to this same request was withheld for the listed reasons. Write a new reply that avoids each of them.
 
 Return JSON only:
 move; text (what the student reads, at most 6 sentences, plain words);
@@ -414,6 +416,9 @@ function overlap(a: string, b: string) {
   return both / Math.min(x.size, y.size);
 }
 
+const REPAIR_WORDING =
+  /\b(?:try|consider|instead|should|need(?:s)? to|must|make sure|ensure|change|replace|switch|remove|reset|rewrite|fix)\b/i;
+
 export type TurnContext = {
   plan: Plan | null;
   check: PlanCheck | null;
@@ -450,6 +455,35 @@ export type Assessment = {
   basis: "executed" | "reasoned";
 };
 
+// What the model is told when its reply was withheld, so its one repair attempt can act on it.
+const REJECTION_ADVICE: Record<string, string> = {
+  schema: "The reply did not follow the JSON format. Return every field with an allowed value.",
+  repair_in_assessment: "The attempt failed and the text said how to change the code. Say only which input fails and what the code did there. The repair is the student's to find.",
+  check_without_assessment: "The student submitted this attempt for checking. Use move assess and say what the run showed.",
+  empty: "The text was empty.",
+  non_exact_quote: "quote was not an exact substring of the student's draft, selection or message. Copy it exactly or use an empty string.",
+  no_pending_prediction_to_review: "There is no pending prediction to review. Choose another move.",
+  run_without_input: "Move run needs a Python call expression in run_input.",
+  repeated_question: "The previous tutor turn was already a question. Give an answer, an explanation or a hint instead.",
+  case_outside_scope: "show_cases may only hold case ids from the evidence, and only for predict or assess.",
+  unknown_case: "show_cases named a case that is not in the evidence.",
+  prediction_without_failing_case: "Move predict needs a failing case id from the evidence. Without one, use move hint with a small made-up input described in words.",
+  reference_disclosed: "The text repeated a line of the private solution. Leave solution code out.",
+  hint_restates_step: "The hint restated an unrevealed worked step. Give a smaller nudge that leaves that decision open.",
+  code_against_preference: "The student asked for no code. Use plain words only.",
+  answer_ends_with_question: "An answer must not end with a question.",
+  unsupported_result: "The text stated a result that is not in the evidence or the student's own text. Do not state what the code returns.",
+  verdict_without_dependable_plan: "No verdict can be given for this problem. Use verdict none.",
+  solved_contradicts_run: "The run shows failing cases, so the attempt is not solved.",
+  verdict_outside_scope: "A solved verdict is only for a check or a direct question about correctness.",
+  constraint_claim_contradicts_measurement: "The measured growth is within the stated limit. Do not say the limit is not met.",
+  rejection_without_evidence: "Every checked input passed. Reject only with a specific violated requirement; otherwise the verdict is solved.",
+  solved_contradicts_measurement: "Measured growth exceeded the stated limit, so the attempt is not solved.",
+  solved_without_execution: "The code was not run, so a solved verdict is not possible.",
+};
+export const rejectionAdvice = (reasons: string[], fields: string[] = []) =>
+  reasons.map((reason) => `${REJECTION_ADVICE[reason] ?? reason}${reason === "schema" && fields.length ? ` Failed fields: ${fields.join(", ")}.` : ""}`);
+
 // A schema-valid reply can still overreach, spoil the discovery or contradict what running the code showed.
 export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
   // Case IDs are optional display metadata. Only the execution evidence can authorize one.
@@ -484,7 +518,18 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
     reasons: string[] = [],
     e = ctx.evidence,
     plan = ctx.plan;
+  // "Stated limits" means a time, space or rule requirement the assignment states. Without one
+  // there is nothing for the model to judge under that heading.
+  if (!plan?.constraints.some((c) => c.source === "stated" && ["time", "space", "rule"].includes(c.kind)))
+    out.constraints_met = "not_assessed";
+  // A hint is not a judgement. A verdict the model attached to one is dropped, not shown.
+  if (out.move === "hint") {
+    out.verdict = "none";
+    out.constraints_met = "not_assessed";
+  }
   if (out.move !== "run" && !out.text.trim()) reasons.push("empty");
+  // A submitted attempt is answered with what the run showed, never with a hint or a question.
+  if (ctx.action === "check" && out.move !== "assess") reasons.push("check_without_assessment");
   const own = `${ctx.draft}\n${ctx.selection}\n${ctx.message}`;
   if (
     out.quote &&
@@ -625,6 +670,10 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
           : out.verdict,
       basis: executed ? "executed" : "reasoned",
     };
+    // A failed check reports what happened. Wording that tells the student what to change is the
+    // repair, which stays theirs unless they ask for a step.
+    if (output === "failed" && !ctx.fullShown && REPAIR_WORDING.test(out.text))
+      reasons.push("repair_in_assessment");
     if (out.verdict === "solved" && !solved && !reasons.length)
       reasons.push(
         measured === "over"
@@ -640,6 +689,25 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
   return reasons.length
     ? { ok: false, reasons: [...new Set(reasons)] }
     : { ok: true, output: out, cases, solved, assessment };
+}
+
+const HOW_IT_IS_WRITTEN =
+  /\b(?:do not|don't|must not|may not|cannot|without|not allowed|avoid|only use|must use|have to use|using only|recursi\w+|iterativ\w+|in[- ]place|built-?in|slicing|loops?|import|librar\w+|modules?|helper)\b/i;
+
+// What running the current draft settles without any model prose. Every checked input passing on a
+// dependable plan is enough to move on to a new problem. Full acceptance also needs every stated
+// requirement to be one that running code can show.
+export function runnerOutcome(ctx: TurnContext) {
+  const e = ctx.evidence;
+  const passing = ctx.dependable && !!e?.ran && e.total > 0 && e.passed === e.total && e.growthVerdict !== "over";
+  // A "rule" only counts as uncheckable when it restricts how the code is written. Models also file
+  // plain behaviour under that kind, and behaviour is what the checked inputs show.
+  const unchecked = (ctx.plan?.constraints ?? [])
+    .filter((c) => c.source === "stated" &&
+      (c.kind === "space" || (c.kind === "rule" && HOW_IT_IS_WRITTEN.test(c.text)) ||
+        (c.kind === "time" && e?.growthVerdict !== "within")))
+    .map((c) => c.text.replace(/\.$/, ""));
+  return { passing, unchecked, accepted: passing && !unchecked.length };
 }
 
 // What can honestly be said from running the code alone, when the model gave nothing usable.
@@ -687,9 +755,14 @@ export function evidenceOnly(
     : e.growthVerdict === "over"
       ? ` The assignment also asks for this limit: "${limit.text.replace(/\.$/, "")}". Measured on growing inputs, the number of steps your code took grew faster than that allows.`
       : ` The assignment also has this limit: "${limit.text.replace(/\.$/, "")}". That was not judged here.`;
+  const runner = runnerOutcome(ctx);
   const text = failing
     ? `Your code was run on ${e.total} checked inputs and matched ${e.passed}. Here is one it did not match.${growthNote}`
-    : `Your code was run on ${e.total} checked inputs and matched all of them.${growthNote} ${limited ? "The verified tests cover only part of the assignment, so there is no full verdict yet." : "The tutor model did not give a usable reply for a full verdict."}`;
+    : runner.accepted
+      ? `Your code was run on ${e.total} checked inputs and matched all of them, so this attempt is accepted. That covers what this problem's checks can show.`
+      : runner.passing
+        ? `Your code was run on ${e.total} checked inputs and matched all of them. Running code cannot show ${runner.unchecked.length === 1 ? "this stated requirement" : "these stated requirements"}, so ${runner.unchecked.length === 1 ? "it was" : "they were"} not judged: ${runner.unchecked.map((c) => `"${c}"`).join("; ")}. You can move on to a new problem.`
+        : `Your code was run on ${e.total} checked inputs and matched all of them.${growthNote} ${limited ? "The verified tests cover only part of the assignment, so there is no full verdict yet." : "The tutor model did not give a usable reply for a full verdict."}`;
   return {
     text,
     cases: shown ? [shown] : [],
@@ -697,9 +770,9 @@ export function evidenceOnly(
       output: failing ? "failed" : "passed",
       passed: e.passed,
       total: e.total,
-      constraints: e.growthVerdict === "over" ? "not_met" : "not_assessed",
-      constraintsBasis: e.growthVerdict === "over" ? "measured" : "none",
-      verdict: "none",
+      constraints: e.growthVerdict === "over" ? "not_met" : e.growthVerdict === "within" ? "met" : "not_assessed",
+      constraintsBasis: e.growthVerdict === "unknown" ? "none" : "measured",
+      verdict: !failing && runner.accepted ? "solved" : "none",
       basis: "executed",
     },
   };
