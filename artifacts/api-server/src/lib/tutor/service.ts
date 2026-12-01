@@ -2103,10 +2103,21 @@ export async function startFollowUp(owner: string, sessionId: string) {
     // statement is sound but whose code or cases failed is repaired in place with the exact checker
     // feedback; a malformed retry preserves the last readable proposal and exact checker feedback.
     const RETRYABLE_FORMAT = ["invalid_output", "incomplete_output", "token_truncation"];
+    let repairedOriginalReuse = false;
     for (let attempt = 0; attempt < 3 && !accepted; attempt++) {
       let requestId: string | undefined;
-      const repairing = proposal && defects.length > 0 && defects.every((d) => REPAIRABLE_DEFECTS.includes(d))
-        ? proposal : null;
+      // Only repair original_solution_still_works in place once when cases were too sparse to separate it;
+      // if a full set of cases still passes the original solution, the statement itself is a reskin and needs FOLLOW_PROMPT.
+      const canRepairOriginalReuse =
+        !defects.includes("original_solution_still_works") ||
+        (defects.includes("too_few_checked_cases") && !repairedOriginalReuse);
+      const repairing =
+        proposal &&
+        defects.length > 0 &&
+        canRepairOriginalReuse &&
+        defects.every((d) => REPAIRABLE_DEFECTS.includes(d))
+          ? proposal
+          : null;
       try {
         requestId = attempt
           ? await reserveInferenceWithin(owner, "tutor_followup", 60_000)
@@ -2210,6 +2221,9 @@ export async function startFollowUp(owner: string, sessionId: string) {
           { text: parent.problem_text, plan },
           decision,
         );
+        if (repairing && checked.defects.includes("original_solution_still_works")) {
+          repairedOriginalReuse = true;
+        }
         formatErrors = [];
         defects = checked.defects;
         proposal = checked.check ? { data: parsed.data, check: checked.check } : proposal;
