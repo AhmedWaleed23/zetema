@@ -2104,7 +2104,9 @@ export async function startFollowUp(owner: string, sessionId: string) {
     // feedback; a malformed retry preserves the last readable proposal and exact checker feedback.
     const RETRYABLE_FORMAT = ["invalid_output", "incomplete_output", "token_truncation"];
     let repairedOriginalReuse = false;
-    for (let attempt = 0; attempt < 3 && !accepted; attempt++) {
+    let maxAttempts = 3;
+    let schemaBonusUsed = false;
+    for (let attempt = 0; attempt < maxAttempts && !accepted; attempt++) {
       let requestId: string | undefined;
       // Only repair original_solution_still_works in place once when cases were too sparse to separate it;
       // if a full set of cases still passes the original solution, the statement itself is a reskin and needs FOLLOW_PROMPT.
@@ -2129,6 +2131,10 @@ export async function startFollowUp(owner: string, sessionId: string) {
               FOLLOW_REPAIR_PROMPT,
               {
                 prompt: repairing.data.variant.prompt,
+                target_decision: {
+                  name: decision.name,
+                  description: decision.description,
+                },
                 ...(defects.includes("original_solution_still_works") ? { original_problem: parent.problem_text } : {}),
                 defects: defects.map((d) => DEFECT_ADVICE[d] ?? d),
                 shortcut: repairing.data.variant.shortcut,
@@ -2198,6 +2204,10 @@ export async function startFollowUp(owner: string, sessionId: string) {
           // Preserve the last readable proposal and exact checker feedback across malformed retries.
           formatErrors = validationPaths.length ? validationPaths : ["schema:invalid_format"];
           if (!proposal) defects = ["schema"];
+          if (!schemaBonusUsed) {
+            schemaBonusUsed = true;
+            maxAttempts = 4;
+          }
           await failInference(
             requestId,
             new AppError(
@@ -2257,9 +2267,13 @@ export async function startFollowUp(owner: string, sessionId: string) {
             ? error
             : new AppError(503, "Follow-up unavailable.", "unknown");
         failure = failureNotice(e.classification, e.diagnostics.retryAfter);
-        if (RETRYABLE_FORMAT.includes(e.classification) && attempt < 2) {
+        if (RETRYABLE_FORMAT.includes(e.classification) && attempt < maxAttempts - 1) {
           formatErrors = [`${e.classification}: return only complete, valid JSON matching the required fields.`];
           if (!proposal) defects = ["schema"];
+          if (!schemaBonusUsed) {
+            schemaBonusUsed = true;
+            maxAttempts = 4;
+          }
           continue;
         }
         break;
@@ -2569,6 +2583,7 @@ export async function learningRecord(owner: string) {
     return {
       sessionId: row.id,
       kind: row.kind,
+      parentSessionId: row.parent_id ?? null,
       task: titles.get(row.id)!,
       attempt: row.attempt,
       startedAt: new Date(row.created_at).toISOString(),
@@ -2593,6 +2608,11 @@ export async function learningRecord(owner: string) {
       withheld: hide,
       disputed: !!state.dispute,
       attempts: state.attempts.length,
+      decision: hide
+        ? null
+        : row.kind === "followup"
+          ? state.basis?.targetName?.trim() || null
+          : state.target?.name?.trim() || null,
     };
   });
   const patterns: { statement: string; sessionIds: string[] }[] = [];

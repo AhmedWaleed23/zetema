@@ -29,6 +29,8 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   CornerDownRight,
   CornerLeftUp,
   Loader2,
@@ -144,6 +146,8 @@ export default function WorkspacePage() {
   const [plainText, setPlainText] = useState<boolean | null>(null);
   const [editingProblem, setEditingProblem] = useState<string | null>(null);
   const [clarification, setClarification] = useState("");
+  const [problemCollapsed, setProblemCollapsed] = useState(false);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const loadedFor = useRef<string | null>(null);
   const editor = useRef<AttemptEditorHandle>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -228,6 +232,8 @@ export default function WorkspacePage() {
     setUnread(false);
     setPlainText(null);
     setConflict(null);
+    setProblemCollapsed(false);
+    setSelectedCaseId(null);
   }, [session]);
 
   const save = useCallback(
@@ -466,6 +472,30 @@ export default function WorkspacePage() {
       setRunInput(session.plan.runTemplate);
   }, [session, runInput]);
 
+  const deliveredChecks = (session?.turns ?? []).filter(
+    (t) => t.kind !== "run" && t.action === "check" && t.status === "delivered",
+  );
+  const latestCheck = deliveredChecks[deliveredChecks.length - 1];
+  const latestCheckId = latestCheck?.id ?? null;
+  const visibleCheckCases = (latestCheck?.reply?.cases ?? []).filter(
+    (c) => c.outcome !== "hidden",
+  );
+  useEffect(() => {
+    if (!latestCheckId) {
+      setSelectedCaseId(null);
+      return;
+    }
+    const cases = (latestCheck?.reply?.cases ?? []).filter(
+      (c) => c.outcome !== "hidden",
+    );
+    if (!cases.length) {
+      setSelectedCaseId(null);
+      return;
+    }
+    const firstFail = cases.find((c) => c.outcome !== "match");
+    setSelectedCaseId((firstFail ?? cases[0]!).id);
+  }, [latestCheckId, latestCheck]);
+
   if (starting || isLoading)
     return start.isError ? (
       <div
@@ -531,6 +561,15 @@ export default function WorkspacePage() {
   const lastCheck = [...conversation]
     .reverse()
     .find((t) => t.action === "check" && t.status === "delivered");
+  const selectedCase =
+    visibleCheckCases.find((c) => c.id === selectedCaseId) ??
+    visibleCheckCases[0] ??
+    null;
+  const modKey =
+    typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad/.test(navigator.platform)
+      ? "⌘"
+      : "Ctrl";
   const lineOf = (quote: string | null | undefined) => {
     if (!quote) return null;
     const i = draft
@@ -604,69 +643,114 @@ export default function WorkspacePage() {
         className={`ws-col ws-work ${view === "work" ? "" : "max-lg:hidden"}`}
       >
         <div className="px-4 pt-5 sm:px-6">
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {followUp && session.parentSessionId ? (
-              <Link
-                href={`/practice/${session.parentSessionId}`}
-                className="underline"
-                data-testid="link-back"
-              >
-                Back to the first problem
-              </Link>
-            ) : (
-              <Link href="/home" className="underline" data-testid="link-back">
-                Home
-              </Link>
-            )}
-            <span>
-              {followUp ? "New problem" : "Practice"} · private to you
-              {session.attempt > 1 ? ` · attempt ${session.attempt}` : ""}
-            </span>
-          </p>
-          <h1
-            className="font-display mt-1 text-2xl font-extrabold leading-tight sm:text-[1.75rem]"
-            data-testid="text-practice-title"
-          >
-            {plan.title ?? session.problem.title}
-          </h1>
-          <div
-            ref={problemBox}
-            className="mt-2"
-            data-testid="text-practice-problem"
-          >
-            <ProblemText
-              text={session.problem.text}
-              maths={plan.language === "text"}
-            />
-          </div>
-          <div className="mt-1 flex min-h-7 flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-            {problemSel && (
-              <button
-                type="button"
-                className="ws-link"
-                onClick={() =>
-                  refer({ source: "problem", text: problemSel, line: null })
-                }
-                data-testid="button-ask-problem"
-              >
-                <CornerDownRight className="h-4 w-4" aria-hidden />
-                Ask about “{clip(problemSel, 40)}”
-              </button>
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {followUp && session.parentSessionId ? (
+                <Link
+                  href={`/practice/${session.parentSessionId}`}
+                  className="underline hover:text-foreground"
+                  data-testid="link-back"
+                >
+                  Back to the first problem
+                </Link>
+              ) : (
+                <Link href="/home" className="underline hover:text-foreground" data-testid="link-back">
+                  Home
+                </Link>
+              )}
+              <span>
+                {followUp ? "New problem" : "Practice"} · private to you
+                {session.attempt > 1 ? ` · attempt ${session.attempt}` : ""}
+              </span>
+            </p>
             {!followUp && editingProblem === null && (
               <button
                 type="button"
-                className="text-xs text-muted-foreground underline"
-                onClick={() => setEditingProblem(session.problem.text)}
+                className="text-xs text-muted-foreground underline hover:text-foreground"
+                onClick={() => {
+                  setProblemCollapsed(false);
+                  setEditingProblem(session.problem.text);
+                }}
                 data-testid="button-edit-problem"
               >
-                Fix the problem text
+                Fix problem text
               </button>
             )}
           </div>
+
+          <div className="mt-2 flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+              <h1
+                className="font-display text-2xl font-extrabold leading-tight text-[#171B2C] sm:text-[1.6rem]"
+                data-testid="text-practice-title"
+              >
+                {plan.title ?? session.problem.title}
+              </h1>
+              {plan.status === "ready" &&
+                !plan.note &&
+                plan.language === "python" &&
+                plan.checkedCases > 0 && (
+                  <span
+                    data-testid="plan-evidence"
+                    title={`Checks for this problem use ${plan.checkedCases} test inputs whose expected results were confirmed by running two separate solutions.`}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#A8DFC4] bg-[#E5F5EC] px-2.5 py-0.5 text-xs font-semibold text-[#1F7A52]"
+                  >
+                    <Check className="h-3.5 w-3.5" aria-hidden />
+                    {plan.checkedCases} dual-verified checks
+                  </span>
+                )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setProblemCollapsed((c) => !c)}
+              aria-expanded={!problemCollapsed}
+              data-testid="button-collapse-problem"
+              className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#E4DDD0] bg-[#FAF8F3] px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
+            >
+              {problemCollapsed ? (
+                <>
+                  Expand <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+                </>
+              ) : (
+                <>
+                  Collapse <ChevronUp className="h-3.5 w-3.5" aria-hidden />
+                </>
+              )}
+            </button>
+          </div>
+
+          {!problemCollapsed && (
+            <>
+              <div
+                ref={problemBox}
+                className="mt-2.5"
+                data-testid="text-practice-problem"
+              >
+                <ProblemText
+                  text={session.problem.text}
+                  maths={plan.language === "text"}
+                />
+              </div>
+              {problemSel && (
+                <div className="mt-1.5 flex items-center text-sm">
+                  <button
+                    type="button"
+                    className="ws-link"
+                    onClick={() =>
+                      refer({ source: "problem", text: problemSel, line: null })
+                    }
+                    data-testid="button-ask-problem"
+                  >
+                    <CornerDownRight className="h-4 w-4" aria-hidden />
+                    Ask about “{clip(problemSel, 40)}”
+                  </button>
+                </div>
+              )}
+            </>
+          )}
           {!followUp && editingProblem !== null && (
             <form
-              className="mt-2 space-y-2"
+              className="mt-3 space-y-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 fixProblem.mutate({ text: editingProblem });
@@ -682,7 +766,7 @@ export default function WorkspacePage() {
                 rows={6}
                 maxLength={8000}
                 spellCheck={false}
-                className="w-full rounded-lg border bg-card p-3 font-mono text-sm outline-none focus:border-primary"
+                className="w-full rounded-xl border border-[#E4DDD0] bg-[#FAF8F3] p-3.5 font-sans text-[0.95rem] leading-relaxed outline-none focus:border-primary"
                 data-testid="input-problem-fix"
               />
               <p className="text-xs text-muted-foreground">
@@ -723,7 +807,7 @@ export default function WorkspacePage() {
           />
         </div>
 
-        <div className="mt-3 sm:px-6">
+        <div className="mt-4 sm:px-6">
           <div className="flex items-center justify-between px-4 pb-1.5 text-xs text-muted-foreground sm:px-0">
             <span
               aria-live="polite"
@@ -751,13 +835,61 @@ export default function WorkspacePage() {
               Plain text or pseudocode
             </label>
           </div>
-          <AttemptEditor
-            ref={editor}
-            value={draft}
-            onChange={setDraft}
-            python={isPython}
-            onMark={setMark}
-          />
+          <div className="relative">
+            <AttemptEditor
+              ref={editor}
+              value={draft}
+              onChange={setDraft}
+              python={isPython}
+              onMark={setMark}
+              onCheckShortcut={() => {
+                if (!modelBusy && draft.trim() && !conflict) act("check");
+              }}
+              onRunShortcut={() => {
+                if (plan.language === "python" && isPython && !runPending && draft.trim()) {
+                  act("run", { input: (runInput ?? "").trim() });
+                }
+              }}
+            />
+            {mark && (
+              <div
+                style={{ top: mark.top ?? 10 }}
+                className="absolute right-3 z-10 flex items-center gap-2 rounded-full border border-[#E4DDD0] bg-white/95 px-3 py-1 text-xs font-semibold text-[#171B2C] shadow-md backdrop-blur"
+                data-testid="floating-line-actions"
+              >
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 text-primary hover:underline"
+                  onClick={() =>
+                    refer({ source: "draft", text: mark.text, line: mark.line })
+                  }
+                  data-testid="button-ask-line"
+                >
+                  <CornerDownRight className="h-3.5 w-3.5" aria-hidden />
+                  Ask about Line {mark.line}
+                </button>
+                <span className="h-3.5 w-px bg-[#E4DDD0]" aria-hidden />
+                <button
+                  type="button"
+                  className="text-foreground/80 hover:text-primary disabled:opacity-45"
+                  disabled={modelBusy}
+                  onClick={() =>
+                    act("hint", {
+                      selection: {
+                        source: "draft",
+                        text: mark.text,
+                        line: mark.line,
+                      },
+                      message: message.trim(),
+                    })
+                  }
+                  data-testid="button-inline-hint"
+                >
+                  Hint
+                </button>
+              </div>
+            )}
+          </div>
           {restored && (
             <p
               className="px-4 pt-1.5 text-xs text-muted-foreground sm:px-0"
@@ -823,23 +955,79 @@ export default function WorkspacePage() {
               </div>
             </div>
           )}
-          <div className="flex min-h-8 items-center px-4 pt-1.5 text-sm sm:px-0">
-            {mark && (
-              <button
-                type="button"
-                className="ws-link"
-                onClick={() =>
-                  refer({ source: "draft", text: mark.text, line: mark.line })
-                }
-                data-testid="button-ask-line"
-              >
-                <CornerDownRight className="h-4 w-4" aria-hidden />
-                Ask about line {mark.line}
-              </button>
-            )}
-          </div>
 
-          <div className="flex flex-wrap items-end gap-2 px-4 pb-2 sm:px-0">
+          {visibleCheckCases.length > 0 && (
+            <div className="mt-3 px-4 sm:px-0" data-testid="test-strip">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {visibleCheckCases.map((c, idx) => {
+                  const ok = c.outcome === "match";
+                  const active = selectedCase?.id === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setSelectedCaseId(c.id)}
+                      data-testid={`test-pill-${idx + 1}`}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-xs font-semibold transition ${
+                        ok
+                          ? "border-[#A8DFC4] bg-[#E5F5EC] text-[#1F7A52]"
+                          : "border-[#FECACA] bg-[#FEE2E2] text-[#B91C1C]"
+                      } ${active ? "ring-2 ring-primary/35 ring-offset-1" : "opacity-85 hover:opacity-100"}`}
+                    >
+                      <span>{idx + 1}</span>
+                      <span>{ok ? "✓" : "✗"}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedCase && (
+                <div
+                  className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4DDD0] bg-[#FAF8F3] px-3.5 py-2.5 text-xs"
+                  data-testid="test-strip-detail"
+                >
+                  <div className="min-w-0 flex-1 space-y-1 font-mono">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span>
+                        <span className="font-sans font-semibold text-muted-foreground">Input: </span>
+                        {selectedCase.input}
+                      </span>
+                      <span>
+                        <span className="font-sans font-semibold text-muted-foreground">Yours: </span>
+                        <span className={selectedCase.outcome === "match" ? "text-[#1F7A52] font-semibold" : "text-[#B91C1C] font-semibold"}>
+                          {selectedCase.returned ?? (selectedCase.error ? "error" : "None")}
+                        </span>
+                      </span>
+                      {selectedCase.expected !== null && (
+                        <span>
+                          <span className="font-sans font-semibold text-muted-foreground">Expected: </span>
+                          {selectedCase.expected}
+                        </span>
+                      )}
+                    </div>
+                    {selectedCase.error && (
+                      <p className="font-sans text-[11.5px] text-[#B91C1C]">{selectedCase.error}</p>
+                    )}
+                  </div>
+                  {plan.language === "python" && isPython && (
+                    <button
+                      type="button"
+                      disabled={runPending || !draft.trim()}
+                      onClick={() => {
+                        setRunInput(selectedCase.input);
+                        act("run", { input: selectedCase.input });
+                      }}
+                      data-testid="button-run-case"
+                      className="shrink-0 rounded-lg border border-[#E4DDD0] bg-white px-2.5 py-1 text-xs font-semibold text-[#171B2C] hover:border-primary/40 hover:text-primary disabled:opacity-45"
+                    >
+                      Run this case
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="mt-3 flex flex-wrap items-end gap-2.5 px-4 pb-2 sm:px-0">
             <button
               type="button"
               className={primary}
@@ -853,6 +1041,9 @@ export default function WorkspacePage() {
                 <Check className="h-4 w-4" aria-hidden />
               )}
               {isPython ? "Check my attempt" : "Check my answer"}
+              <kbd className="hidden rounded bg-white/20 px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none sm:inline-block">
+                {modKey}⇧↵
+              </kbd>
             </button>
             {plan.language === "python" && isPython && (
               <form
@@ -871,7 +1062,7 @@ export default function WorkspacePage() {
                     spellCheck={false}
                     placeholder="for example my_function([1, 2, 3])"
                     data-testid="input-run"
-                    className="mt-0.5 block h-10 w-full min-w-0 rounded-lg border bg-card px-3 font-mono text-sm text-foreground outline-none focus:border-primary"
+                    className="mt-0.5 block h-10 w-full min-w-0 rounded-lg border border-[#E4DDD0] bg-[#FAF8F3] px-3 font-mono text-sm text-foreground outline-none focus:border-primary focus:bg-white"
                   />
                 </label>
                 <button
@@ -886,6 +1077,9 @@ export default function WorkspacePage() {
                     <Play className="h-4 w-4" aria-hidden />
                   )}
                   Run
+                  <kbd className="hidden rounded bg-[#F4EFE5] px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-muted-foreground sm:inline-block">
+                    {modKey}↵
+                  </kbd>
                 </button>
               </form>
             )}
@@ -962,21 +1156,42 @@ export default function WorkspacePage() {
         aria-label="Tutor"
         className={`ws-col ws-tutor ${view === "tutor" ? "" : "max-lg:hidden"}`}
       >
-        <div ref={transcript} className="ws-transcript">
-          <h2 className="flex items-center gap-2 font-semibold">
-            <MessageCircle className="h-4 w-4 text-primary" aria-hidden />
-            Tutor
+        <div className="flex items-center justify-between border-b border-[#E4DDD0] bg-white px-5 py-3">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+              followUp
+                ? "bg-[#E5F5EC] text-[#1F7A52]"
+                : "bg-[#ECE9FD] text-[#3728D6]"
+            }`}
+          >
+            <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+            {followUp ? "Solo Check" : "Coaching"}
+          </span>
+          <div className="flex items-center gap-2 text-xs font-semibold">
             <span
-              className="text-xs font-normal text-muted-foreground"
-              data-testid="text-runtime"
+              className={
+                !followUp
+                  ? "border-b-2 border-primary pb-0.5 text-[#171B2C]"
+                  : "text-muted-foreground"
+              }
             >
-              {!session.runtime.ai
-                ? "model not configured"
-                : session.runtime.model?.startsWith("harness-fixture")
-                  ? "scripted demo replies, not a live model"
-                  : session.runtime.model}
+              1. Repair
             </span>
-          </h2>
+            <span className="text-muted-foreground" aria-hidden>
+              →
+            </span>
+            <span
+              className={
+                followUp
+                  ? "border-b-2 border-[#1F7A52] pb-0.5 text-[#1F7A52]"
+                  : "text-muted-foreground"
+              }
+            >
+              2. Solo Transfer
+            </span>
+          </div>
+        </div>
+        <div ref={transcript} className="ws-transcript">
           {session.preferences.noCode && (
             <p
               className="mt-1 text-xs text-muted-foreground"
@@ -997,11 +1212,12 @@ export default function WorkspacePage() {
           {conversation.length === 0 &&
             waiting.every((o) => o.action === "run") && (
               <p
-                className="mt-3 text-sm text-muted-foreground"
+                className="mt-2 rounded-xl border border-dashed border-[#E4DDD0] bg-[#FAF8F3] px-4 py-3 text-sm text-muted-foreground"
                 data-testid="text-no-help"
               >
-                Ask anything, or select a line or phrase and ask about just
-                that. Nothing is shown until you ask.
+                {followUp
+                  ? "Solve this one on your own first. Your first check is recorded before any help."
+                  : "Ask anything, or highlight a line in your code to ask about just that. Nothing is shown until you ask."}
               </p>
             )}
           <ol
@@ -1061,80 +1277,81 @@ export default function WorkspacePage() {
                 </li>
               ))}
           </ol>
-          {solved && (
-            <div
-              className="mt-5 border-l-4 border-[hsl(var(--success))] pl-3"
-              data-testid="panel-solved"
-            >
-              <p className="flex items-center gap-2 font-semibold text-success">
-                <Check className="h-4 w-4" aria-hidden />
-                {followUp
-                  ? "That completes this problem."
-                  : "You solved this one."}
-              </p>
-              <PostSolveReflection sessionId={session.id} />
-              <p className="mt-2 text-sm">
-                <Link
-                  href="/record"
-                  className="underline"
-                  data-testid="link-record"
-                >
-                  See what was recorded
-                </Link>
-              </p>
-            </div>
-          )}
-          {session.followUp.status !== "none" && (
-            <div className="mt-4" data-testid="panel-follow-up">
-              {session.followUp.status === "started" &&
-              session.followUp.sessionId ? (
-                <Link
-                  href={`/practice/${session.followUp.sessionId}`}
-                  className={primary}
-                  data-testid="link-follow-up"
-                >
-                  Continue your new problem
-                  <ArrowRight className="h-4 w-4" aria-hidden />
-                </Link>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className={primary}
-                    disabled={follow.isPending}
-                    onClick={() => follow.mutate()}
-                    data-testid="button-follow-up"
-                  >
-                    {follow.isPending && (
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                    )}
-                    {follow.isPending
-                      ? "Preparing a new problem…"
-                      : followUp
-                        ? "Try another new problem"
-                        : "Try a new problem"}
-                    <ArrowRight className="h-4 w-4" aria-hidden />
-                  </button>
-                  <p className="mt-1.5 text-xs text-muted-foreground">
-                    Practice applying the same reasoning in a new context, with no hint connecting the problems.
+          {(solved || session.followUp.status !== "none") && (
+            <div className="mt-5 space-y-3 rounded-xl border border-[#A8DFC4] border-l-4 border-l-[#1F7A52] bg-[#F4FBF7] p-4">
+              {solved && (
+                <div data-testid="panel-solved">
+                  <p className="flex items-center gap-2 font-semibold text-success">
+                    <Check className="h-4 w-4" aria-hidden />
+                    {followUp
+                      ? "That completes this problem."
+                      : "You solved this one."}
                   </p>
-                </>
+                  <PostSolveReflection sessionId={session.id} />
+                  <p className="mt-2 text-sm">
+                    <Link
+                      href="/record"
+                      className="font-medium text-[#1F7A52] underline"
+                      data-testid="link-record"
+                    >
+                      See what was recorded
+                    </Link>
+                  </p>
+                </div>
               )}
-              {session.followUp.status === "unavailable" && (
-                <p
-                  className="mt-2 text-sm text-warn"
-                  data-testid="text-follow-up-unavailable"
-                >
-                  {session.followUp.note} Your completed work is saved. Try again, or <Link href="/submit" className="font-semibold underline">bring another problem</Link>.
-                </p>
-              )}
-              {session.firstAttemptRecorded && followUp && (
-                <p
-                  className="mt-2 text-xs text-muted-foreground"
-                  data-testid="text-first-attempt"
-                >
-                  Your first answer here is recorded as it was.
-                </p>
+              {session.followUp.status !== "none" && (
+                <div data-testid="panel-follow-up">
+                  {session.followUp.status === "started" &&
+                  session.followUp.sessionId ? (
+                    <Link
+                      href={`/practice/${session.followUp.sessionId}`}
+                      className={primary}
+                      data-testid="link-follow-up"
+                    >
+                      Continue your new problem
+                      <ArrowRight className="h-4 w-4" aria-hidden />
+                    </Link>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={primary}
+                        disabled={follow.isPending}
+                        onClick={() => follow.mutate()}
+                        data-testid="button-follow-up"
+                      >
+                        {follow.isPending && (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        )}
+                        {follow.isPending
+                          ? "Preparing a new problem…"
+                          : followUp
+                            ? "Try another new problem"
+                            : "Try a new problem"}
+                        <ArrowRight className="h-4 w-4" aria-hidden />
+                      </button>
+                      <p className="mt-1.5 text-xs text-muted-foreground">
+                        Practice applying the same reasoning in a new context, with no hint connecting the problems.
+                      </p>
+                    </>
+                  )}
+                  {session.followUp.status === "unavailable" && (
+                    <p
+                      className="mt-2 text-sm text-warn"
+                      data-testid="text-follow-up-unavailable"
+                    >
+                      {session.followUp.note} Your completed work is saved. Try again, or <Link href="/submit" className="font-semibold underline">bring another problem</Link>.
+                    </p>
+                  )}
+                  {session.firstAttemptRecorded && followUp && (
+                    <p
+                      className="mt-2 text-xs text-muted-foreground"
+                      data-testid="text-first-attempt"
+                    >
+                      Your first answer here is recorded as it was.
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -1224,10 +1441,10 @@ export default function WorkspacePage() {
               <span className="sr-only sm:not-sr-only">Ask</span>
             </button>
           </div>
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <div className="mt-2.5 flex flex-wrap gap-2 text-xs">
             <button
               type="button"
-              className="ws-link"
+              className="rounded-full border border-[#E4DDD0] bg-[#F8F5EE] px-3 py-1 font-semibold text-foreground transition hover:border-primary/40 hover:text-primary disabled:opacity-45"
               disabled={modelBusy}
               onClick={() => ask("explain")}
               data-testid="button-explain"
@@ -1236,7 +1453,7 @@ export default function WorkspacePage() {
             </button>
             <button
               type="button"
-              className="ws-link"
+              className="rounded-full border border-[#E4DDD0] bg-[#F8F5EE] px-3 py-1 font-semibold text-foreground transition hover:border-primary/40 hover:text-primary disabled:opacity-45"
               disabled={modelBusy}
               onClick={() => ask("hint")}
               data-testid="button-hint"
@@ -1246,7 +1463,7 @@ export default function WorkspacePage() {
             {stepLabel && (
               <button
                 type="button"
-                className="ws-link"
+                className="rounded-full border border-[#E4DDD0] bg-[#F8F5EE] px-3 py-1 font-semibold text-foreground transition hover:border-primary/40 hover:text-primary"
                 onClick={() => act("step")}
                 data-testid="button-step"
               >
@@ -1256,7 +1473,7 @@ export default function WorkspacePage() {
             {plan.stepsAvailable && session.steps.shown.length > 0 && (
               <button
                 type="button"
-                className="ws-link"
+                className="rounded-full border border-[#E4DDD0] bg-[#F8F5EE] px-3 py-1 font-semibold text-foreground transition hover:border-primary/40 hover:text-primary"
                 onClick={() => act("all_steps")}
                 data-testid="button-all-steps"
               >
@@ -1264,6 +1481,16 @@ export default function WorkspacePage() {
               </button>
             )}
           </div>
+          <p
+            className="mt-2 text-[11px] text-muted-foreground/75"
+            data-testid="text-runtime"
+          >
+            {!session.runtime.ai
+              ? "Model not configured"
+              : session.runtime.model?.startsWith("harness-fixture")
+                ? "Scripted demo replies, not a live model"
+                : `Assistant runtime: ${session.runtime.model}`}
+          </p>
         </form>
       </section>
 
@@ -1380,13 +1607,7 @@ function PlanStatus({
   clarifying: boolean;
 }) {
   const { plan } = session;
-  if (plan.status === "ready" && !plan.note)
-    return plan.language === "python" && plan.checkedCases > 0 ? (
-      <p className="ws-note mt-2" data-testid="plan-evidence">
-        Checks for this problem use {plan.checkedCases} test inputs whose
-        expected results were confirmed by running two separate solutions.
-      </p>
-    ) : null;
+  if (plan.status === "ready" && !plan.note) return null;
   if (plan.status === "preparing")
     return (
       <p role="status" className="ws-note mt-2" data-testid="plan-preparing">
@@ -1593,7 +1814,10 @@ function TurnItem({
         </div>
       )}
       {turn.reply && (
-        <article data-testid={`reply-${turn.reply.kind}`}>
+        <article
+          className="rounded-xl border border-[#E4DDD0] bg-[#FEFDFB] p-3.5 shadow-2xs"
+          data-testid={`reply-${turn.reply.kind}`}
+        >
           {moved && turn.hasSnapshot && (
             <p
               className="mb-1 text-xs text-muted-foreground"

@@ -26,9 +26,9 @@ import { classHighlighter } from "@lezer/highlight";
 
 const draftLimit = 12000;
 const frame =
-  "attempt-frame w-full border-y bg-card text-[0.92rem] leading-relaxed focus-within:border-primary sm:rounded-xl sm:border";
+  "attempt-frame w-full border-y border-[#E4DDD0] bg-[#FEFDFB] text-[0.92rem] leading-relaxed focus-within:border-primary sm:rounded-xl sm:border";
 
-export type EditorMark = { text: string; line: number };
+export type EditorMark = { text: string; line: number; top?: number };
 export type AttemptEditorHandle = {
   goToLine: (line: number) => void;
   focus: () => void;
@@ -55,9 +55,9 @@ const editing = [
     ".cm-scroller": {
       overflow: "auto",
       fontFamily: "var(--font-mono)",
-      lineHeight: "1.65",
+      lineHeight: "1.68",
     },
-    ".cm-content": { padding: "0.75rem 0", fontVariantLigatures: "none" },
+    ".cm-content": { padding: "0.85rem 0", fontVariantLigatures: "none" },
     ".cm-line": { padding: "0 0.9rem 0 0.6rem" },
     ".cm-gutters": {
       backgroundColor: "transparent",
@@ -65,17 +65,17 @@ const editing = [
       color: "hsl(var(--muted-foreground))",
     },
     ".cm-lineNumbers .cm-gutterElement": {
-      padding: "0 0.5rem 0 0.9rem",
+      padding: "0 0.55rem 0 0.9rem",
       minWidth: "2.4rem",
     },
-    ".cm-activeLine": { backgroundColor: "hsl(var(--accent) / 0.55)" },
+    ".cm-activeLine": { backgroundColor: "rgba(254, 243, 199, 0.65)" },
     ".cm-activeLineGutter": {
-      backgroundColor: "hsl(var(--accent) / 0.55)",
-      color: "hsl(var(--accent-foreground))",
+      backgroundColor: "rgba(254, 243, 199, 0.65)",
+      color: "#92400E",
       fontWeight: "600",
     },
     ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
-      backgroundColor: "hsl(var(--primary) / 0.22) !important",
+      backgroundColor: "hsl(var(--primary) / 0.20) !important",
     },
     ".cm-placeholder": { color: "hsl(var(--muted-foreground))" },
     ".tok-keyword, .tok-operatorKeyword": {
@@ -100,13 +100,18 @@ export const AttemptEditor = forwardRef<
     onChange: (value: string) => void;
     python: boolean;
     onMark: (mark: EditorMark | null) => void;
+    onCheckShortcut?: () => void;
+    onRunShortcut?: () => void;
   }
->(function AttemptEditor({ value, onChange, python: isPython, onMark }, ref) {
+>(function AttemptEditor(
+  { value, onChange, python: isPython, onMark, onCheckShortcut, onRunShortcut },
+  ref,
+) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const helpId = useId();
-  const latest = useRef({ onChange, onMark });
-  latest.current = { onChange, onMark };
+  const latest = useRef({ onChange, onMark, onCheckShortcut, onRunShortcut });
+  latest.current = { onChange, onMark, onCheckShortcut, onRunShortcut };
 
   useLayoutEffect(() => {
     const view = new EditorView({
@@ -114,6 +119,24 @@ export const AttemptEditor = forwardRef<
       state: EditorState.create({
         doc: editor.current?.state.doc.toString() ?? value,
         extensions: [
+          keymap.of([
+            {
+              key: "Mod-Shift-Enter",
+              run: () => {
+                if (!latest.current.onCheckShortcut) return false;
+                latest.current.onCheckShortcut();
+                return true;
+              },
+            },
+            {
+              key: "Mod-Enter",
+              run: () => {
+                if (!latest.current.onRunShortcut) return false;
+                latest.current.onRunShortcut();
+                return true;
+              },
+            },
+          ]),
           editing,
           isPython ? python() : [],
           placeholder(
@@ -154,9 +177,24 @@ export const AttemptEditor = forwardRef<
               const text = range.empty
                 ? line.text.trim()
                 : update.state.sliceDoc(range.from, range.to).trim();
-              latest.current.onMark(
-                text ? { text: text.slice(0, 600), line: line.number } : null,
-              );
+              if (!text) {
+                latest.current.onMark(null);
+              } else {
+                const coords = update.view.coordsAtPos(range.from);
+                const hostRect = host.current?.getBoundingClientRect();
+                const top =
+                  coords && hostRect
+                    ? Math.min(
+                        Math.max(8, Math.round(coords.top - hostRect.top - 4)),
+                        Math.max(8, Math.round(hostRect.height - 44)),
+                      )
+                    : undefined;
+                latest.current.onMark({
+                  text: text.slice(0, 600),
+                  line: line.number,
+                  top,
+                });
+              }
             }
           }),
         ],

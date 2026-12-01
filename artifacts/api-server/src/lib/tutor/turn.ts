@@ -56,7 +56,7 @@ Rules:
 Return JSON only:
 move; text (what the student reads, at most 6 sentences, plain words);
 scope (a few words naming what the student asked for);
-quote (a short exact substring of the student's draft, selection or message that your reply rests on, or "");
+quote (one short exact single-line substring under 120 characters of the student's draft, selection or message that your reply rests on, or "");
 show_cases (case ids from the evidence, at most 2, or empty);
 run_input ("" unless move is run);
 verdict: "solved" only when the attempt fully answers the assignment within its constraints, "not_yet" when you assessed it and it does not, otherwise "none";
@@ -496,6 +496,17 @@ export function validateTutor(raw: unknown, ctx: TurnContext): Validated {
       typeof id === "string" && id.length <= 12 && verified.has(id) && executed.has(id),
     ))].slice(0, 2) };
   }
+  // Normalize oversized quotes or scopes before strict schema parsing so useful bespoke hints are not discarded.
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    if (typeof obj.quote === "string" && obj.quote.length > 240) {
+      const firstLine = obj.quote.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
+      raw = { ...obj, quote: firstLine.slice(0, 240) };
+    }
+    if (typeof (raw as Record<string, unknown>).scope === "string" && ((raw as Record<string, unknown>).scope as string).length > 120) {
+      raw = { ...(raw as Record<string, unknown>), scope: ((raw as Record<string, unknown>).scope as string).slice(0, 120) };
+    }
+  }
   let parsed = tutorSchema.safeParse(raw);
   if (!parsed.success && ["ask", "hint", "explain"].includes(ctx.action)) {
     // Provider responses occasionally omit unused fields. Recover conversational text only;
@@ -754,7 +765,7 @@ export function evidenceOnly(
   const failing = e.failing[0],
     shown = failing ? caseView(plan, ctx.check, e, failing.id!, false) : null;
   const limit = timeBound(plan);
-  const growthNote = !limit
+  const growthNote = !limit || e.growthVerdict === "within"
     ? ""
     : e.growthVerdict === "over"
       ? ` The assignment also asks for this limit: "${limit.text.replace(/\.$/, "")}". Measured on growing inputs, the number of steps your code took grew faster than that allows.`

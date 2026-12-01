@@ -6,8 +6,9 @@ import {
   requestImageUpload, transcribeImage, confirmProblem, generateSolution,
   getListProblemsQueryKey, getGetContributionsQueryKey, type Submission,
 } from "@workspace/api-client-react";
-import { AlertTriangle, Check, FileImage, ImagePlus, Loader2, Lock, PencilLine, ScanText, Sparkles, Type, X } from "lucide-react";
+import { AlertTriangle, Check, Eye, FileImage, ImagePlus, Loader2, Lock, PencilLine, ScanText, Sparkles, Type, X } from "lucide-react";
 import { useAiStatus } from "@/components/ai-status";
+import { ProblemText } from "@/components/workspace/problem-text";
 import { errMessage, errStatus, invalidateAll } from "@/lib/explain";
 import { PdfIntake, PDF_MAX_BYTES, PDF_MAX_PAGES } from "@/components/pdf-intake";
 
@@ -53,6 +54,7 @@ export default function SubmitPage() {
     const [fileErr, setFileErr] = useState<string | null>(null);
   const [pdf, setPdf] = useState<File | null>(null);
   const [pdfNote, setPdfNote] = useState<string | null>(null);
+  const [previewMode, setPreviewMode] = useState<"edit" | "preview">("edit");
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { sessionStorage.setItem(store, JSON.stringify({ text, submission })); }, [store, text, submission]);
@@ -166,8 +168,31 @@ export default function SubmitPage() {
         {fileErr && <p role="alert" className="mt-3 text-sm text-destructive" data-testid="text-file-error">{fileErr}</p>}
       </section>
 
-      <section aria-labelledby="text-h" className="rounded-3xl border-2 border-primary/25 bg-card p-5 md:p-6">
-        <h2 id="text-h" className="font-display flex items-center gap-2 text-lg font-bold"><Type className="h-5 w-5 text-primary" aria-hidden />{uploadId ? "Check the transcription" : "Problem text"}</h2>
+      <section aria-labelledby="text-h" className="rounded-3xl border border-[#E4DDD0] bg-card p-5 shadow-xs md:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="text-h" className="font-display flex items-center gap-2 text-lg font-bold"><Type className="h-5 w-5 text-primary" aria-hidden />{uploadId ? "Check the transcription" : "Problem text"}</h2>
+          <div className="inline-flex rounded-full border border-[#E4DDD0] bg-[#F8F5EE] p-0.5 text-xs font-semibold" role="group" aria-label="Problem text view">
+            <button
+              type="button"
+              onClick={() => setPreviewMode("edit")}
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 transition ${previewMode === "edit" ? "bg-white text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+              data-testid="button-mode-edit"
+            >
+              <PencilLine className="h-3.5 w-3.5" aria-hidden />
+              Edit
+            </button>
+            <button
+              type="button"
+              disabled={!len}
+              onClick={() => setPreviewMode("preview")}
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 transition disabled:opacity-45 ${previewMode === "preview" ? "bg-white text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+              data-testid="button-mode-preview"
+            >
+              <Eye className="h-3.5 w-3.5" aria-hidden />
+              Formatted preview
+            </button>
+          </div>
+        </div>
         <p className="mt-1 text-sm text-muted-foreground">Edit anything that is wrong. This exact wording is what gets solved.</p>
         {pdfNote && <p className="mt-3 rounded-xl border bg-secondary/60 p-3 text-sm" data-testid="text-pdf-note">{pdfNote}</p>}
         {ambiguities.length > 0 && (
@@ -177,11 +202,17 @@ export default function SubmitPage() {
           </div>
         )}
         <label htmlFor="problem-text" className="sr-only">Problem text</label>
-        <textarea id="problem-text" data-testid="input-problem-text" value={text} maxLength={12000} rows={9} disabled={generate.isPending}
-          onChange={(e) => { setText(e.target.value); }} spellCheck={false}
-          placeholder="Type or paste the full problem, including any given values and what is asked."
-          className="mt-3 w-full resize-y rounded-2xl border bg-background p-4 font-mono text-[0.95rem] outline-none focus:border-primary" />
-        <div className="mt-1 flex justify-between text-xs text-muted-foreground"><span>{len < 10 ? "At least 10 characters" : ""}</span><span>{text.length.toLocaleString()} / 12,000</span></div>
+        {previewMode === "preview" && len > 0 ? (
+          <div className="mt-3 min-h-[14rem] rounded-2xl border border-[#E4DDD0] bg-[#FEFDFB] p-4" data-testid="preview-problem-text">
+            <ProblemText text={text} maths={false} />
+          </div>
+        ) : (
+          <textarea id="problem-text" data-testid="input-problem-text" value={text} maxLength={12000} rows={9} disabled={generate.isPending}
+            onChange={(e) => { setText(e.target.value); }} spellCheck={false}
+            placeholder="Type or paste the full problem, including any given values and what is asked."
+            className="mt-3 w-full resize-y rounded-2xl border border-[#E4DDD0] bg-background/70 p-4 font-sans text-[0.98rem] leading-[1.72] tracking-[-0.005em] text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/10" />
+        )}
+        <div className="mt-1.5 flex justify-between text-xs text-muted-foreground"><span>{len < 10 ? "At least 10 characters" : ""}</span><span>{text.length.toLocaleString()} / 12,000</span></div>
 
         {(!submission || stale) && (
           <>

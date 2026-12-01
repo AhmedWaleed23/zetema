@@ -25,6 +25,8 @@ import {
   type Selection,
 } from "../src/lib/tutor/service";
 import { exercise, FOLLOW_UPS } from "./fixtures/exercises";
+import { followJsonSchema, followSchema } from "../src/lib/tutor/followup";
+import { evidenceOnly, validateTutor, type TurnContext } from "../src/lib/tutor/turn";
 import { STAMP_CARD, TANK_FOLLOW_UP, WARM_SPELL } from "./fixtures/shipping";
 import {
   scriptedFollowUp,
@@ -2104,6 +2106,105 @@ async function competitionPrototype() {
     () => updateProblem(owner, child.id, { text: "Write def f(x): return x" }),
     (err: any) => err instanceof AppError && err.status === 409 && err.classification === "followup_fixed",
     "follow-up wording cannot be edited during independent practice",
+  );
+
+  // 4. Regression checks: strip stray missing_starter on follow-ups, normalize long quotes, and keep passing growth messaging consistent.
+  assert.ok(followJsonSchema && typeof followJsonSchema === "object", "followJsonSchema compiles cleanly with preprocess");
+  const lines = (src: string) => src.split("\n").map((text) => ({ indent: 0, text: text.trimStart() }));
+  const strayMissingStarter = followSchema.safeParse({
+    variant: {
+      title: twoParamFollow.variant.title,
+      prompt: twoParamFollow.variant.prompt,
+      same: twoParamFollow.variant.same,
+      changed: twoParamFollow.variant.changed,
+      shortcut: twoParamFollow.variant.shortcut,
+      shortcut_code: lines(twoParamFollow.variant.shortcut_code),
+      new_prerequisites: [],
+      terms: [],
+    },
+    plan: {
+      ...twoParamFollow.plan,
+      missing_starter: ["bad", "starter", "entries", "too_many", 123],
+      reference: lines(twoParamFollow.plan.reference),
+      oracle: lines(twoParamFollow.plan.oracle),
+      steps: twoParamFollow.plan.steps.map((st) => ({ ...st, code: lines(st.code) })),
+    },
+  });
+  assert.equal(strayMissingStarter.success, true, "stray missing_starter on generated follow-up is stripped cleanly");
+
+  const longQuote = `${"x = 1 + ".repeat(40)}y\nsecond_line_extra`;
+  const turnCtx: TurnContext = {
+    problem: boundary.text,
+    plan: boundary.plan,
+    dependable: true,
+    check: {
+      executable: true,
+      referenceOk: true,
+      cases: boundary.plan.cases.map((tc, i) => ({
+        id: `c${i + 1}`,
+        args: tc.args ?? "",
+        expected: tc.expected ?? "",
+        source: tc.source,
+        purpose: tc.purpose,
+        status: "verified" as const,
+        note: "",
+      })),
+      conflicts: [],
+      error: null,
+    },
+    evidence: {
+      ran: true,
+      reason: null,
+      syntax: { ok: true, line: null, message: null },
+      functions: [{ name: boundary.plan.entry!.name, params: boundary.plan.entry!.params }],
+      entryFound: true,
+      setupError: null,
+      total: 1,
+      passed: 0,
+      failing: [{ id: "c1", status: "ok", returned: "-1", printed: "", error: null, match: false }],
+      results: [{ id: "c1", status: "ok", returned: "-1", printed: "", error: null, match: false }],
+      growth: null,
+      growthVerdict: "within",
+    },
+    action: "hint",
+    message: "Hint on my line",
+    selection: "",
+    draft: boundary.drafts.midpoint!,
+    stepsShown: 0,
+    fullShown: false,
+    noCode: false,
+    followUp: false,
+    hasPendingPrediction: false,
+    lastMove: null,
+  };
+  const validatedLongQuote = validateTutor(
+    {
+      move: "hint",
+      text: "Trace what happens to the upper index after a mismatch.",
+      scope: "s".repeat(150),
+      quote: longQuote,
+      show_cases: [],
+      run_input: "",
+      verdict: "none",
+      constraints_met: "not_assessed",
+      idea: "not_assessed",
+      decision: "",
+      decision_basis: "none",
+      preference: "none",
+      claim_returned: "",
+      claim_intended: "",
+    },
+    turnCtx,
+  );
+  assert.equal(validatedLongQuote.ok, true, "oversized quote and scope are normalized before tutorSchema check");
+  if (validatedLongQuote.ok) {
+    assert.ok(validatedLongQuote.output.quote.length <= 240 && !validatedLongQuote.output.quote.includes("\n"));
+    assert.ok(validatedLongQuote.output.scope.length <= 120);
+  }
+  const withinEvidence = evidenceOnly({ ...turnCtx, action: "check" }, false);
+  assert.ok(
+    withinEvidence && !/That was not judged here/.test(withinEvidence.text),
+    "evidenceOnly omits 'That was not judged here' when growthVerdict is within",
   );
 }
 

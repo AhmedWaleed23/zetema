@@ -113,8 +113,8 @@ export function ReplyBody({ turn, onWhy }: { turn: TutorTurn; onWhy: (index: num
         </ul>
       )}
       {reply.notice && <p className="flex gap-1.5 text-xs text-warn" data-testid="reply-notice"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />{reply.notice}</p>}
-      {basis && <p className="text-xs text-muted-foreground" data-testid="reply-basis">{basis}</p>}
-      {reply.basis === "model" && reply.kind === "assess" && <p className="text-xs text-muted-foreground">The wording is the tutor model's and can be wrong; the run results above are from your code. Say so if you disagree.</p>}
+      {basis && <p className="text-[11.5px] text-muted-foreground/80" data-testid="reply-basis">{basis}</p>}
+      {reply.basis === "model" && reply.kind === "assess" && <p className="text-[11.5px] text-muted-foreground/80">The wording is the tutor model's and can be wrong; the run results above are from your code. Say so if you disagree.</p>}
     </div>
   );
 }

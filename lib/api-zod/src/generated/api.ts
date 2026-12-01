@@ -1613,6 +1613,7 @@ export const GetLearningRecordResponse = zod.object({
 })),
   "sessionId": zod.string(),
   "kind": zod.enum(['original', 'followup']),
+  "parentSessionId": zod.string().nullable().optional(),
   "task": zod.string(),
   "attempt": zod.number().int(),
   "startedAt": zod.string(),
@@ -1629,7 +1630,8 @@ export const GetLearningRecordResponse = zod.object({
   "notes": zod.array(zod.string()),
   "withheld": zod.boolean(),
   "disputed": zod.boolean(),
-  "attempts": zod.number().int()
+  "attempts": zod.number().int(),
+  "decision": zod.string().nullable().optional()
 })),
   "patterns": zod.array(zod.object({
   "statement": zod.string(),
@@ -1661,6 +1663,7 @@ export const DisputeLearningRecordResponse = zod.object({
 })),
   "sessionId": zod.string(),
   "kind": zod.enum(['original', 'followup']),
+  "parentSessionId": zod.string().nullable().optional(),
   "task": zod.string(),
   "attempt": zod.number().int(),
   "startedAt": zod.string(),
@@ -1677,7 +1680,8 @@ export const DisputeLearningRecordResponse = zod.object({
   "notes": zod.array(zod.string()),
   "withheld": zod.boolean(),
   "disputed": zod.boolean(),
-  "attempts": zod.number().int()
+  "attempts": zod.number().int(),
+  "decision": zod.string().nullable().optional()
 })),
   "patterns": zod.array(zod.object({
   "statement": zod.string(),

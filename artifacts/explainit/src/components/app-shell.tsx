@@ -41,19 +41,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-[100dvh] bg-background">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-card focus:px-3 focus:py-2">Skip to content</a>
-      <header className="sticky top-0 z-30 border-b bg-background">
-        <div className={`mx-auto flex h-12 items-center gap-2 px-4 ${workspace ? "" : "max-w-6xl"}`}>
-          <Link href="/home" data-testid="link-home" aria-label="ExplainIt home" className="flex items-center gap-2"><LogoMark className="h-7 w-7" /><span className="font-display text-lg font-extrabold">ExplainIt</span></Link>
+      <header className="sticky top-0 z-30 border-b border-[#E4DDD0] bg-white/95 backdrop-blur">
+        <div className={`mx-auto flex h-14 items-center gap-2 px-4 ${workspace ? "" : "max-w-6xl"}`}>
+          <Link href="/home" data-testid="link-home" aria-label="ExplainIt home" className="flex items-center gap-2"><LogoMark className="h-7 w-7" /><span className="font-display text-lg font-extrabold text-[#171B2C]">ExplainIt</span></Link>
           <nav aria-label="Main" className="ml-4 hidden items-center gap-1 md:flex">
             {main.map((n) => link(n))}
             <div className="relative" ref={moreRef}>
               <button type="button" aria-expanded={moreOpen} aria-controls="nav-more" onClick={() => setMoreOpen(!moreOpen)} data-testid="button-nav-more"
                 className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium text-foreground/80 hover:text-foreground">Community<ChevronDown className="h-3.5 w-3.5" aria-hidden /></button>
-              {moreOpen && <div id="nav-more" className="absolute left-0 top-full mt-1 flex w-48 flex-col rounded-lg border bg-card p-1 shadow-sm">{more.map((n) => link(n))}</div>}
+              {moreOpen && <div id="nav-more" className="absolute left-0 top-full mt-1 flex w-48 flex-col rounded-lg border border-[#E4DDD0] bg-white p-1 shadow-sm">{more.map((n) => link(n))}</div>}
             </div>
           </nav>
           <div className="ml-auto flex items-center gap-2">
-            <Link href="/submit" data-testid="link-nav-submit" className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus className="h-4 w-4" aria-hidden />New problem</Link>
+            <Link href="/submit" data-testid="link-nav-submit" className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus className="h-4 w-4" aria-hidden />New problem</Link>
             <button type="button" data-testid="button-sign-out" title={`Signed in as ${name}`} onClick={() => signOut({ redirectUrl: basePath || "/" })}
               className="hidden h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-foreground/80 hover:bg-secondary md:flex"><LogOut className="h-4 w-4" aria-hidden />Sign out</button>
             <button type="button" className="rounded-lg border p-1.5 md:hidden" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} onClick={() => setOpen(!open)} data-testid="button-menu">
