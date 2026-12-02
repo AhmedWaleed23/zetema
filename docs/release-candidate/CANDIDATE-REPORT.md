@@ -1,4 +1,4 @@
-# ExplainIt release candidate: what was built, what was verified, what is still open
+# Zetema release candidate: what was built, what was verified, what is still open
 
 Written by Claude for the owner's review. Candidate branch `release/claude-candidate`, cut from `91565dc` on `handoff/release-candidate` (the tested source `e577078` is an ancestor). The last code commit is `5edc173`; commits after it only add this report and evidence files.
 

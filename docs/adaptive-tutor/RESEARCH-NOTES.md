@@ -1,8 +1,8 @@
-# Evidence behind the ExplainIt tutoring choices
+# Evidence behind the Zetema tutoring choices
 
 ## The educational question
 
-Can a student request useful help, retain ownership of an important decision, and recognize the same reasoning in a later problem? The prototype makes that sequence observable. The research below informs design choices and suggests a baseline for comparison. It does not establish that ExplainIt already improves independent performance. Read [the build brief](BUILD-BRIEF.md) for the implementation contract and [the cases](ACCEPTANCE-CASES.md) for the observable behavior.
+Can a student request useful help, retain ownership of an important decision, and recognize the same reasoning in a later problem? The prototype makes that sequence observable. The research below informs design choices and suggests a baseline for comparison. It does not establish that Zetema already improves independent performance. Read [the build brief](BUILD-BRIEF.md) for the implementation contract and [the cases](ACCEPTANCE-CASES.md) for the observable behavior.
 
 Waleed's original ideas were to show worked steps and ask why they work, or explain a concept and leave the student to find the steps. A narrow check, contrasting examples, and testing the student's own method extend those options. His proposed final exercise asks the learner to recognize a decision again when the surface features have changed. The team's new engineering work connects a learner's request, the help actually delivered, the reasoning left for the learner and the next independent attempt.
 
@@ -26,7 +26,7 @@ Waleed's original ideas were to show worked steps and ask why they work, or expl
 
 - MathSense publicly shows work-based math feedback, graduated assistance and similar practice. MathTutor documents independent attempts and help tracking. F-Andersen's algebra prototype links a diagnosed error to practice and stores progress. Public walkthroughs describe features; they do not establish popularity or learning effects. [MathSense](https://mathsense.ai/tutor) · [MathTutor](https://coscatld.github.io/MathTutor/en/docs/user/tutoring-workflow/) · [AI Math Tutor](https://github.com/F-Andersen/AI-Math-Tutor)
 - In programming, CodeAid supplied multiple forms of help and was used by 372 students during one course deployment. ITAP used student code to derive personalized hints. That is relevant precedent for interpreting attempts and responding differently. A generic claim that adaptive programming hints are new would be inaccurate. [CodeAid](https://doi.org/10.1145/3613904.3642773) · [ITAP](https://krivers.net/files/ijaied2015-paper.pdf)
-- ExplainIt's specific proposition is testable. A student can choose how much help to reveal on their own class problem. The tutor can distinguish a rule check from a request for a strategy, then use the evidence from that encounter to construct a different-looking task where the learner supplies the reasoning. Whether the adaptation helps, whether the follow-up measures genuine recognition, and whether students experience the discovery as theirs remain open.
+- Zetema's specific proposition is testable. A student can choose how much help to reveal on their own class problem. The tutor can distinguish a rule check from a request for a strategy, then use the evidence from that encounter to construct a different-looking task where the learner supplies the reasoning. Whether the adaptation helps, whether the follow-up measures genuine recognition, and whether students experience the discovery as theirs remain open.
 
 ## Which claims can appear in the demo
 

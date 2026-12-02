@@ -1,4 +1,4 @@
-# ExplainIt verification and owner handoff
+# Zetema verification and owner handoff
 
 ## Live inference evidence — 2026-11-04
 

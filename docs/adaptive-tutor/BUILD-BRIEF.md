@@ -1,4 +1,4 @@
-# Build ExplainIt's adaptive programming tutor
+# Build Zetema's adaptive programming tutor
 
 For the current implementation task, start with the [tutor redesign prompt and approved workspace design](CLAUDE-REDESIGN-PROMPT.md). This earlier brief documents the work that led to draft PR #3.
 
@@ -6,7 +6,7 @@ For the current implementation task, start with the [tutor redesign prompt and a
 
 You are the implementation partner working with Waleed and his teammate in the private AhmedWaleed23/explainit repository. Build and verify the feature on the adaptive-tutor branch or a working branch based on it. Read [the acceptance cases](ACCEPTANCE-CASES.md) and [the research notes](RESEARCH-NOTES.md) before editing. This file is the implementation prompt. Work through the milestones below, including fixes and end-to-end checks. A plan alone is an intermediate result. Use the draft PR as the handoff back to the team. Leave deployment, merging and the Ghaia submission to the owners.
 
-Waleed noticed students following AI explanations during practice, then struggling to start a fresh problem on their own. He also remembers the pleasure of solving a difficult puzzle himself. His design question is “How can a student ask for help and still get to be the person who has the idea?” Build around that experience. The first working domain is introductory programming, primarily Python, including attempts expressed in ordinary language. Students bring a problem from class. The original ExplainIt already serves math and Python students who want to explain a worked solution. Keep that flow available.
+Waleed noticed students following AI explanations during practice, then struggling to start a fresh problem on their own. He also remembers the pleasure of solving a difficult puzzle himself. His design question is “How can a student ask for help and still get to be the person who has the idea?” Build around that experience. The first working domain is introductory programming, primarily Python, including attempts expressed in ordinary language. Students bring a problem from class. The original worked-solution self-explanation workflow already serves math and Python students who want to explain a worked solution. Keep that flow available.
 
 The Ghaia deliverable is a working journey someone can inspect. Show the same line of code eliciting two different kinds of help, the learner doing the next piece of reasoning, and that learner tackling the same principle in a different setting. Also show where it fails gracefully. A feature demo establishes behavior. Claims about retention, enjoyment or mastery require evidence from learners.
 

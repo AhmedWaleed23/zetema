@@ -1,4 +1,4 @@
-# ExplainIt acceptance cases
+# Zetema acceptance cases
 
 Use these cases with the [build brief](BUILD-BRIEF.md). They describe observable behavior. The team can accept equally good wording and any valid algorithm allowed by the exercise. Names and examples below are fictional. Keep learner-facing prompts separate from evaluator notes, expected answers, hidden cases, skill labels and previously revealed hints.
 
