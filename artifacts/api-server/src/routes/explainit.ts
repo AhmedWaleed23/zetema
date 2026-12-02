@@ -21,14 +21,14 @@ import { startSession, getSession, saveDraft, retryPlan, updateProblem, submitTu
 const router = Router();
 function userId(req: Request) {
   const id = getAuth(req).userId;
-  if (!id) throw new AppError(401, "Sign in to access ExplainIt.");
+  if (!id) throw new AppError(401, "Sign in to access Zetema.");
   return id;
 }
 // No fake accounts: the local record is bridged only from Clerk's verified session.
 router.use(async (req, res, next): Promise<void> => {
   res.setHeader("Cache-Control","no-store");
   const id = getAuth(req).userId;
-  if (!id) { res.status(401).json({ error: "Sign in to access ExplainIt." }); return; }
+  if (!id) { res.status(401).json({ error: "Sign in to access Zetema." }); return; }
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
     const origin = req.get("origin");
     const host = req.get("x-forwarded-host")?.split(",")[0]?.trim() || req.get("host");

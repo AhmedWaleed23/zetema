@@ -1,6 +1,6 @@
 # Python Demo Candidate
 
-ExplainIt started with a practical observation: a student can follow an AI explanation step by step and still freeze when opening the next problem alone. The first prototype asked learners to explain worked solutions in their own words. The current Python-first prototype lets learners bring their own class problems, ask line-scoped questions grounded in their code draft, verify attempts locally in Pyodide, repair bugs themselves, and test transfer on an unlabelled follow-up task.
+Zetema started with a practical observation: a student can follow an AI explanation step by step and still freeze when opening the next problem alone. The first prototype asked learners to explain worked solutions in their own words. The current Python-first prototype lets learners bring their own class problems, ask line-scoped questions grounded in their code draft, verify attempts locally in Pyodide, repair bugs themselves, and test transfer on an unlabelled follow-up task.
 
 ## Verified Capabilities
 

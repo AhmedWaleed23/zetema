@@ -1,6 +1,6 @@
 kind = "web"
 previewPath = "/"
-title = "ExplainIt"
+title = "Zetema"
 description = "A learning community for understanding worked maths and programming solutions, writing whole-solution explanations, and publishing after AI review."
 version = "1.0.0"
 id = "artifacts/explainit"

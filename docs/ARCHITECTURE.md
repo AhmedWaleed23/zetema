@@ -1,4 +1,4 @@
-# ExplainIt Architecture
+# Zetema Architecture
 
 This document maps the repository modules, execution boundaries, and pedagogical invariants so contributors and reviewers can navigate the codebase quickly.
 

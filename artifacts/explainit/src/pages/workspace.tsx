@@ -1170,7 +1170,7 @@ export default function WorkspacePage() {
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
               followUp
                 ? "bg-[#E5F5EC] text-[#1F7A52]"
-                : "bg-[#ECE9FD] text-[#3728D6]"
+                : "bg-[#F2EBF7] text-[#5D2D7E]"
             }`}
           >
             <MessageCircle className="h-3.5 w-3.5" aria-hidden />

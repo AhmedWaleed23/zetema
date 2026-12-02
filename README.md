@@ -1,15 +1,15 @@
-# ExplainIt
+# Zetema
 
 > **Python practice first. Understand it. Keep the idea yours.**
 
-Students often follow every line of an AI-generated solution while reading it, then stall when they open the next blank problem on their own. ExplainIt is a Python-first adaptive practice workspace built so learners can ask for help grounded in their own draft and still be the person who finds and repairs the idea.
+*Zetema* (Greek *ζήτημα* — "that which is sought; a problem to work out yourself") is a Python-first adaptive practice workspace built so learners can ask for help grounded in their own draft and still be the person who finds and repairs the idea. Students often follow every line of an AI-generated solution while reading it, then stall when they open the next blank problem on their own.
 
 ## How It Works
 
 1. **Bring any Python problem** — Paste a prompt, upload a photo, or extract a page from a PDF, then review and confirm the wording before starting.
 2. **Ask line-scoped questions & hints** — Highlight a line in the CodeMirror Python editor to ask a narrow question (`Ask about Line N`) or request a hint. Factual questions receive direct answers without spoilers; stuck requests receive one concrete next action without giving away the core decision.
 3. **Run real Python locally in Pyodide** — Execute your code on custom inputs or run `Check my attempt`. At intake, the server prepares a private teaching plan whose test cases are cross-checked by executing both a `reference` implementation and an independent `oracle` implementation inside an isolated WebAssembly Python child process.
-4. **Apply the reasoning in an unlabelled transfer problem** — Once your repair passes, ExplainIt generates a fresh exercise targeting the same reasoning decision in a different setting (verified that the original algorithm does *not* accidentally solve it, and that a naive shortcut fails by wrong output rather than crashing). Neither problem reveals the shared concept until your first attempt is checked, and **My Practice** separates unaided first attempts from assisted work.
+4. **Apply the reasoning in an unlabelled transfer problem** — Once your repair passes, Zetema generates a fresh exercise targeting the same reasoning decision in a different setting (verified that the original algorithm does *not* accidentally solve it, and that a naive shortcut fails by wrong output rather than crashing). Neither problem reveals the shared concept until your first attempt is checked, and **My Practice** separates unaided first attempts from assisted work.
 
 The original worked-solution self-explanation workflow (with Markdown + KaTeX + MathLive equation editing, private AI review, and optional publication) also remains available in **Library**.
 
@@ -26,7 +26,7 @@ The original worked-solution self-explanation workflow (with Markdown + KaTeX + 
 
 ### Workspace Layout
 
-- `artifacts/explainit` — React 19, Vite, Tailwind CSS, CodeMirror 6, KaTeX, MathLive, and PDF.js client.
+- `artifacts/explainit` — React 19, Vite, Tailwind CSS, CodeMirror 6, KaTeX, MathLive, and PDF.js client *(internal workspace path and `EXPLAINIT_*` env vars kept stable for compatibility)*.
 - `artifacts/api-server` — Express 5 API, Clerk authentication boundary, OpenRouter client, SQL budget enforcement, and Pyodide tutor engine (`src/lib/tutor/`).
 - `lib/api-spec` — OpenAPI 3.1 contract (`openapi.yaml`) and Orval codegen configuration.
 - `lib/api-zod` & `lib/api-client-react` — Generated Zod schemas and React Query hooks shared by server and web client.
@@ -76,5 +76,5 @@ Individual tutor suites can also be run directly (`verify-runner`, `verify-tutor
 ## Research Grounding & Honest Limits
 
 - In a field experiment of nearly 1,000 high-school math students, learners given an unguarded GPT-4 tutor scored ~17% worse on an unaided exam than peers who studied without AI, whereas a tutor designed with teacher guardrails closed that gap ([Bastani et al., PNAS 2025](https://doi.org/10.1073/pnas.2422633122)).
-- ExplainIt separates assisted turns from unaided first attempts in **My Practice**, and treats an immediate post-repair transfer problem honestly as *practice in a new context* rather than proof of long-term mastery.
+- Zetema separates assisted turns from unaided first attempts in **My Practice**, and treats an immediate post-repair transfer problem honestly as *practice in a new context* rather than proof of long-term mastery.
 - **Limitations:** While execution checks come from real local Pyodide runs, AI explanations and generated problem wording can still contain mistakes, depend on configured model quotas, and enforce SQL rate/spending ceilings. Checked examples and draft saving remain usable when inference is unavailable.
