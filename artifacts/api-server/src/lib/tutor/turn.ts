@@ -1,3 +1,10 @@
+/**
+ * Single-Turn Execution Evidence & Tutor Reply Guardrails
+ *
+ * Gathers real Python execution results on the learner's draft, feeds verified evidence to the tutor
+ * model, validates every returned move against schema + anti-spoiler rules, and stamps authoritative
+ * execution counts so model prose can never fabricate or contradict test results.
+ */
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
@@ -765,6 +772,7 @@ export function evidenceOnly(
   const failing = e.failing[0],
     shown = failing ? caseView(plan, ctx.check, e, failing.id!, false) : null;
   const limit = timeBound(plan);
+  // Only omit the "not judged here" time disclaimer when step growth actually stayed within bounds.
   const growthNote = !limit || e.growthVerdict === "within"
     ? ""
     : e.growthVerdict === "over"

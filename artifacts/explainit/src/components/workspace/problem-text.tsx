@@ -1,3 +1,8 @@
+/**
+ * Display-only editorial formatter for problem statements (`ProblemText`).
+ * Parses structured EXAMPLE callouts, lists, fenced blocks, and inline Python tokens
+ * into readable typography without altering stored problem text or model inputs.
+ */
 import { Fragment, useState } from "react";
 import { MathContent } from "@/components/math-content";
 

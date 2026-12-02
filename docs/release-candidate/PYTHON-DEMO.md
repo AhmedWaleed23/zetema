@@ -1,20 +1,23 @@
-# Python demo candidate
+# Python Demo Candidate
 
-ExplainIt started with an observation. A student can follow an AI explanation and still struggle to begin the next problem alone. The first prototype asked students to explain worked steps. The adaptive tutor lets a student try an idea and ask for one useful next action while keeping the important decision for themselves.
+ExplainIt started with a practical observation: a student can follow an AI explanation step by step and still freeze when opening the next problem alone. The first prototype asked learners to explain worked solutions in their own words. The current Python-first prototype lets learners bring their own class problems, ask line-scoped questions grounded in their code draft, verify attempts locally in Pyodide, repair bugs themselves, and test transfer on an unlabelled follow-up task.
 
-## Local evidence
+## Verified Capabilities
 
-The browser pass used `c8f07eb732ac282091ee97059cd64a3ca537a13e` and `google/gemini-3.1-flash-lite`. Its starting point was the candidate in [PR #9](https://github.com/AhmedWaleed23/explainit/pull/9).
+- **Adaptive intake & problem formatting (`submit.tsx`, `problem-text.tsx`):** Accepts pasted problems, photos, and PDF pages with a formatted preview (`EXAMPLE` callouts, lists, inline code pills) while keeping underlying prompt text untouched.
+- **Dual-verified Python checking (`plan.ts`, `runner.ts`, `runner-harness.ts`):** Every intake problem builds a cached teaching plan cross-checked by executing both `reference` and independent `oracle` Python implementations inside an isolated Pyodide child process, linking assignment rules to passing/failing test cases.
+- **Scoped coaching & prediction before repair (`turn.ts`, `hints.ts`, `library.ts`):** Narrow factual questions receive direct answers without spoilers; hints name one concrete next action without revealing the core decision; failing rules trigger a prediction check on a failing input before allowing edits.
+- **Anti-reskin transfer practice (`followup.ts`, `service.ts`):** Generated follow-up tasks verify via Pyodide that (1) the original solution does not already solve all new cases, and (2) the tempting naive `shortcut_code` runs cleanly and returns a wrong answer on at least one case. In live testing with `google/gemini-3.1-flash-lite` across four LeetCode tasks (*Best Time to Buy & Sell Stock*, *Valid Parentheses*, *Longest Substring Without Repeating Characters*, and *Merge Intervals*), all four generated valid follow-up problems that learners solved unaided (`6/6`).
+- **Paired transfer timeline (`record.tsx`):** **My Practice** pairs `ORIGINAL → SOLO TRANSFER` attempts, suppresses decision labels while a follow-up has zero attempts (`withheld`), and supports draft re-execution disputes.
 
-- Python checking now verifies observable behavior such as values returned, changes to lists, and class operations. Zero verified cases means the app lacks evidence for a verdict. A learner can still ask for a hint or run their own input when the required code is present.
-- The hint path recognizes ordinary requests for a next step. If a proposed hint fails review, the tutor can attempt one revision guided by the reason it failed. The same review requirements apply to the revision.
-- In a synthetic Python queue exercise with zero verified cases, the tutor gave a concrete buffer to trace and left the starting index for the learner to figure out. Checking the draft explained that the starter dependency was missing and withheld a verdict.
-- In algebra, the retry ran, but the accepted reply still revealed the method. In a separate turn the tutor rejected a correct calculation and then reproduced it. Algebra remains an expansion track.
+## Suggested 3-Minute Demo Walkthrough
 
-## Demo rehearsal
+1. **Intake (`/submit`):** Paste or upload a classic Python problem (for example, *Best Time to Buy and Sell Stock* or a list/interval assignment) and switch between **Edit** and **Formatted preview**.
+2. **Line-scoped help & failed rule (`/practice/:id`):** Write a buggy draft (such as initializing a running best to `0` or stopping early inside a loop), highlight the key line, click **Ask about Line N** or **Hint**, and observe that the tutor keeps the decision open and challenges your assumption with a concrete input trace.
+3. **Check & repair:** Run custom inputs or **Check my attempt**, click failing case pills to inspect `Input` vs. `Yours` vs. `Expected`, and repair the bug yourself until checks pass cleanly (`6/6`).
+4. **Solo transfer & record (`/record`):** Click **Practice a new problem** to receive an unlabelled variant in a fresh story, solve it unaided (`SOLO TRANSFER`), and open **My Practice** to see the paired timeline and disclosed reasoning decision.
 
-Use a shareable Python exercise, such as finding the longest uninterrupted streak above a threshold. Begin with a draft that counts all qualifying readings. Have the student ask for a small input to trace, predict what happens, and decide how to revise their loop. Show **Check my attempt** and describe the cases it actually verified. Then use **Try a new problem**, submit the first attempt without asking for help, and open **My Practice**.
+## Public Release Caveats
 
-Before packaging, finish this run on the intended build and limits. Repeat with a second fresh exercise. Record whether the tutor gives a specific action, leaves the learner’s decision open, and recovers when evidence or model requests are limited. The full rehearsal remains open.
-
-For public release, verify authentication and private draft storage on the intended host. Restrict the Python runner’s outbound network access or disable public execution. [Host and release checks](CANDIDATE-REPORT.md)
+- Before deploying publicly, verify hosted Clerk authentication, private App Storage uploads (`PRIVATE_OBJECT_DIR`), and outbound network restrictions around the server host (or disable execution with `EXPLAINIT_CODE_RUNNER=off`). See [CANDIDATE-REPORT.md](CANDIDATE-REPORT.md) and [../verification.md](../verification.md).
+- Live AI wording and problem generation depend on the configured model and OpenRouter rate/budget limits; fallback draft saving and checked exercises stay functional when inference is unavailable.

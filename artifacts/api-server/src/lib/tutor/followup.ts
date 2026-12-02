@@ -1,3 +1,10 @@
+/**
+ * Transfer Problem Generation & Anti-Reskin Gate
+ *
+ * Proposes an unlabelled follow-up problem targeting the learner's weak/central decision, then proves via
+ * Pyodide execution that (1) the reference + oracle agree on >=6 cases, (2) a naive shortcut fails by
+ * wrong value rather than crashing, and (3) the original solution does not already pass all new cases.
+ */
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { runPython } from "./runner";
@@ -88,6 +95,7 @@ const providerFollowSchema = z.object({
     terms: cap(variantSchema.shape.terms.unwrap(), 6),
     new_prerequisites: cap(variantSchema.shape.new_prerequisites, 5),
   }),
+  // Follow-up tasks must be self-contained; strip stray `missing_starter` echoed by models from main plans.
   plan: z.preprocess(
     (value) => (value && typeof value === "object" && !Array.isArray(value) ? { ...value, missing_starter: undefined } : value),
     providerPlanSchema,
@@ -159,7 +167,9 @@ export const DEFECT_ADVICE: Record<string, string> = {
 };
 export type Target = { name: string; description: string };
 export type ShortcutResult = { input: string; expected: string; returned: string | null; error: string | null };
-// Returns the names of failed checks; an empty list means the variant may be shown.
+// Evaluates a proposed follow-up against schema, spoiler, and anti-reskin rules:
+// runs BOTH `shortcut_code` (must fail by wrong output, not crash) and the original problem's
+// `reference` solution (must NOT pass all new cases) in Pyodide. Empty array means eligible.
 export async function variantDefects(
   raw: unknown,
   original: { text: string; plan: Plan },

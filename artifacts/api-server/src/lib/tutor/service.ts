@@ -1,4 +1,15 @@
 import { randomUUID } from "node:crypto";
+/**
+ * Adaptive Python Tutor Session & Record Engine
+ *
+ * Sections in this module:
+ * 1. Session state initialization & legacy v1 -> v2 JSONB migration (`fresh`, `upgrade`)
+ * 2. View serialization & privacy stripping (`view`, `planView`, `presentTurn`)
+ * 3. Optimistic draft saving & problem confirmation (`saveDraft`, `updateProblem`)
+ * 4. Turn routing, worked-step reveals & local runner execution (`submitTurn`, `runAction`, `modelAction`)
+ * 5. Anti-reskin follow-up generation & defect repair loop (`startFollowUp`)
+ * 6. My Practice timeline with anti-cueing withholding & re-execution disputes (`learningRecord`, `disputeRecord`)
+ */
 import { pool } from "@workspace/db";
 import {
   AppError,
@@ -269,7 +280,8 @@ function fresh(text: string): State {
     legacy: null,
   };
 }
-// Sessions written by the earlier build keep their transcript; what they recorded is carried as a summary.
+// Legacy v1 sessions stored flat `reveals` / `help` / `attempts` blobs; normalize them into
+// the v2 summary shape without discarding existing transcripts or requiring destructive migrations.
 function upgrade(row: Row): State {
   const old = row.state as any;
   if (old?.v === 2) return { diagnosis: null, ...old };
@@ -1028,6 +1040,8 @@ type Outcome =
       classification: string;
     };
 
+// Executes one learner turn idempotently: `input.turnId` deduplicates client retries, while
+// `input.revision` prevents running checks against a stale draft during concurrent tab edits.
 export async function submitTurn(owner: string, id: string, input: TurnInput) {
   const started = await transaction<Started | null>(async (client) => {
     const row = await ownSession(client, owner, id, true);
@@ -2099,9 +2113,9 @@ export async function startFollowUp(owner: string, sessionId: string) {
       shortcutResults: ShortcutResult[] = [],
       formatErrors: string[] = [],
       failure = "";
-    // One proposal, then up to two corrections within the existing request budget. A proposal whose
-    // statement is sound but whose code or cases failed is repaired in place with the exact checker
-    // feedback; a malformed retry preserves the last readable proposal and exact checker feedback.
+    // Up to 3 generation attempts (plus 1 bonus retry if an output-schema hiccup consumed a turn).
+    // Statement-sound proposals with bad cases/shortcuts are repaired via FOLLOW_REPAIR_PROMPT;
+    // reskins or broken statements regenerate a new problem from scratch via FOLLOW_PROMPT.
     const RETRYABLE_FORMAT = ["invalid_output", "incomplete_output", "token_truncation"];
     let repairedOriginalReuse = false;
     let maxAttempts = 3;
@@ -2557,7 +2571,8 @@ export async function learningRecord(owner: string) {
     )
   ).rows;
   const states = new Map(sessions.map((s) => [s.id, upgrade(s)]));
-  // What a new problem was chosen to exercise stays private until its first attempt is in.
+  // Anti-cueing invariant: while any follow-up has 0 checked attempts, mark both parent and child
+  // `withheld: true` and suppress `decision` so learners cannot read what concept is being tested early.
   const cueing = new Set(
     sessions
       .filter(
@@ -2668,7 +2683,8 @@ export async function learningRecord(owner: string) {
   };
 }
 
-// A student can contest what was recorded. The saved draft is run again and the result is kept beside the record.
+// Learners can contest any recorded observation: re-runs the saved draft in Pyodide and, if all
+// verified cases + time bounds pass on the saved revision, withdraws an earlier "not yet" judgement.
 export async function disputeRecord(owner: string, id: string, text: string) {
   const row = await ownSession(pool, owner, id);
   const state = upgrade(row);

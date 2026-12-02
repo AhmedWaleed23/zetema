@@ -3,6 +3,7 @@
 export const HARNESS = String.raw`
 import sys, io, ast, json, builtins, traceback, math
 
+# Pure stdlib allowlist only; blocks network, OS, subprocess, and dynamic file access.
 _ALLOWED = {"math", "itertools", "functools", "collections", "heapq", "bisect", "string", "re", "random", "typing",
             "dataclasses", "copy", "operator", "fractions", "decimal", "statistics", "enum", "abc", "array", "queue", "time", "sys"}
 _real_import = builtins.__import__
@@ -12,6 +13,7 @@ def _guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
         raise ImportError("the module '" + name + "' is not available in this runner")
     return _real_import(name, globals, locals, fromlist, level)
 
+# Block interactive/filesystem builtins that would hang or attempt I/O inside headless Wasm.
 def _no_input(*args):
     raise RuntimeError("input() is not available here; call your function with arguments instead")
 
@@ -28,9 +30,11 @@ for _m in [m for m in sys.modules if m.split(".")[0] in ("js", "pyodide_js")]:
 sys.modules["js"] = None
 sys.modules["pyodide_js"] = None
 
+# Raised via sys.settrace when a learner draft exceeds the per-run step budget (infinite-loop guard).
 class _StepLimit(BaseException):
     pass
 
+# Bounds captured stdout per run so runaway print loops cannot exhaust host Node memory.
 class _Out(io.StringIO):
     def __init__(self, limit):
         super().__init__()
@@ -59,6 +63,8 @@ def _error(exc):
         return {"type": "RecursionError", "message": "the calls nested too deeply (maximum recursion depth exceeded)", "line": line}
     return {"type": type(exc).__name__, "message": str(exc)[:300], "line": line}
 
+# Compares return values according to plan semantics: exact type+value, ordered sequence, or unordered bag,
+# while avoiding bool==int equality and tolerating float round-off within 1e-9 relative tolerance.
 def _same(a, b, mode):
     if mode == "unordered":
         try:

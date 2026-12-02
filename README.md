@@ -1,70 +1,80 @@
 # ExplainIt
 
-Every step of an AI solution can make sense while you read it. Then you close the chat, try the next problem, and wonder how anyone knew to take that first step. I started ExplainIt because I want students to ask AI for help on their own Python homework and still be the person who has the idea.
+> **Python practice first. Understand it. Keep the idea yours.**
 
-[Python demo candidate](docs/release-candidate/PYTHON-DEMO.md) · [Collaborator handoff](docs/release-candidate/README.md) · [Earlier hosted prototype](https://explain-it-learning-hub.replit.app)
+Students often follow every line of an AI-generated solution while reading it, then stall when they open the next blank problem on their own. ExplainIt is a Python-first adaptive practice workspace built so learners can ask for help grounded in their own draft and still be the person who finds and repairs the idea.
 
-## Python-first practice workflow
+## How It Works
 
-ExplainIt leads with an adaptive Python practice workspace grounded in real local execution:
+1. **Bring any Python problem** — Paste a prompt, upload a photo, or extract a page from a PDF, then review and confirm the wording before starting.
+2. **Ask line-scoped questions & hints** — Highlight a line in the CodeMirror Python editor to ask a narrow question (`Ask about Line N`) or request a hint. Factual questions receive direct answers without spoilers; stuck requests receive one concrete next action without giving away the core decision.
+3. **Run real Python locally in Pyodide** — Execute your code on custom inputs or run `Check my attempt`. At intake, the server prepares a private teaching plan whose test cases are cross-checked by executing both a `reference` implementation and an independent `oracle` implementation inside an isolated WebAssembly Python child process.
+4. **Apply the reasoning in an unlabelled transfer problem** — Once your repair passes, ExplainIt generates a fresh exercise targeting the same reasoning decision in a different setting (verified that the original algorithm does *not* accidentally solve it, and that a naive shortcut fails by wrong output rather than crashing). Neither problem reveals the shared concept until your first attempt is checked, and **My Practice** separates unaided first attempts from assisted work.
 
-1. **Bring a problem from class** as pasted text, a photo, or a selected PDF page, and confirm the wording.
-2. **Ask scoped help grounded in your draft.** Highlight a line of code and ask a narrow question or click **Give me a hint**—your selected line and typed message stay attached so the tutor gives one concrete next action and leaves the key decision to you.
-3. **Run real Python checks locally.** Test your draft on your own input or click **Check my attempt**. Generated test plans cross-check a reference solution against an independent implementation in Pyodide and link stated behavioral requirements to verifying cases (naming any requirements that remain unchecked).
-4. **Practice applying the same reasoning in a new context.** Once your repair passes, ExplainIt generates a fresh, fixed-wording exercise that calls for the same reasoning in a different setting with no hint connecting the two—and records your first unaided attempt separately in **My Practice**.
+The original worked-solution self-explanation workflow (with Markdown + KaTeX + MathLive equation editing, private AI review, and optional publication) also remains available in **Library**.
 
-Suppose the task is to find the largest number in a nonempty list. Two students type `largest = 0`:
+## Architecture & Docs
 
-- **“Is this valid Python?”** A direct “Yes, that assignment is valid” answers the question. The student still decides whether zero is a good starting value.
-- **“I start at zero and replace it whenever I see a larger number. Will that always work?”** The tutor tests the rule against real execution and asks what it returns for `[-8, -3]` before revealing the output. The student spots the bug, makes the repair, optionally notes what made the fix work, and tries a new context.
+| Resource | What It Covers |
+|---|---|
+| [Architecture Overview](docs/ARCHITECTURE.md) | System diagram, backend/frontend module map, 5 verification invariants, and OpenAPI workflow |
+| [Build Brief](docs/adaptive-tutor/BUILD-BRIEF.md) | Design spec for scoped tutoring, local Python execution, follow-ups, and My Practice |
+| [Research Notes](docs/adaptive-tutor/RESEARCH-NOTES.md) | Cognitive science & CS education rationale (Bastani et al. 2025, Chi et al. 1989) |
+| [Acceptance Cases](docs/adaptive-tutor/ACCEPTANCE-CASES.md) | Pedagogical and behavioral acceptance criteria |
+| [Python Demo Guide](docs/release-candidate/PYTHON-DEMO.md) | Verified Python walkthrough and honest release caveats |
+| [Verification Notes](docs/verification.md) | Auth, storage, quote validation, and rate/cost guardrail verification |
 
-[Build brief](docs/adaptive-tutor/BUILD-BRIEF.md) · [Acceptance cases](docs/adaptive-tutor/ACCEPTANCE-CASES.md) · [Research notes](docs/adaptive-tutor/RESEARCH-NOTES.md)
+### Workspace Layout
 
-## Why I want to test what happens after the help
+- `artifacts/explainit` — React 19, Vite, Tailwind CSS, CodeMirror 6, KaTeX, MathLive, and PDF.js client.
+- `artifacts/api-server` — Express 5 API, Clerk authentication boundary, OpenRouter client, SQL budget enforcement, and Pyodide tutor engine (`src/lib/tutor/`).
+- `lib/api-spec` — OpenAPI 3.1 contract (`openapi.yaml`) and Orval codegen configuration.
+- `lib/api-zod` & `lib/api-client-react` — Generated Zod schemas and React Query hooks shared by server and web client.
+- `lib/db` — PostgreSQL pool and Drizzle schema (`src/schema/explainit.ts`).
 
-In a classroom experiment with nearly 1,000 high-school math students, those who practiced with a general-purpose GPT-4 interface did better during practice, then scored about 17% lower on an unaided exam than students who practiced without AI. A tutor designed with teacher input largely closed that gap. [Bastani et al., *Generative AI without guardrails can harm learning*](https://doi.org/10.1073/pnas.2422633122)
+## Local Development
 
-That is why ExplainIt separates assisted turns from independent attempts in **My Practice**, and treats the immediate follow-up honestly as **practice applying the same reasoning in a new context** rather than proof of long-term mastery.
+**Prerequisites:** Node.js 24, `pnpm`, and PostgreSQL.
 
-## Worked-solution explanations (also included)
-
-The original ExplainIt flow—reading a worked math or Python solution, writing an explanation in your own words with KaTeX/MathLive equation support, getting private AI review, and optionally publishing—remains available in the **Library**. [Chi et al., *Self-Explanations*](https://doi.org/10.1207/s15516709cog1302_1)
-
-## Stack
-
-- **Web:** React, TypeScript, Vite, Tailwind CSS, KaTeX, and MathLive.
-- **API:** Express, Clerk authentication, and Zod validation.
-- **Data and inference:** PostgreSQL with Drizzle, Replit App Storage for private images, and free OpenRouter models.
-
-The app lives in `artifacts/explainit`, the API in `artifacts/api-server`, and the shared database schema and API contracts in `lib/`.
-
-## Development setup
-
-The included configuration targets Replit, which routes the frontend at `/` and the API at `/api`. Use Node.js 24, pnpm, and a PostgreSQL development database.
-
-1. Import the repository into Replit and provision a development database and Clerk authentication.
-2. Use [`.env.example`](./.env.example) as a list of settings. Configure any values Replit hasn't provisioned through Secrets or your development environment. Add an OpenRouter key and compatible free models for live inference. Configure private Replit App Storage and `PRIVATE_OBJECT_DIR` for photo uploads. The template is a reference for environment variables.
-3. From the repository root, install dependencies and apply the schema to your development database:
+1. Copy [`.env.example`](./.env.example) and set at minimum `DATABASE_URL` and Clerk keys (`CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `VITE_CLERK_PUBLISHABLE_KEY`). Add `OPENROUTER_API_KEY` for live AI inference.
+2. Install workspace dependencies and push the schema to your development database:
 
    ```sh
    pnpm install --frozen-lockfile
    pnpm --filter @workspace/db run push
    ```
 
-4. Start the project with **Run** in Replit. The API seeds sample problems at startup after the database schema is ready.
+3. Build contracts if modified (`pnpm --filter @workspace/api-spec run codegen`), then run the API (`PORT=8080 pnpm --filter @workspace/api-server run dev`) and frontend (`BASE_PATH=/ PORT=22646 pnpm --filter @workspace/explainit run dev`) with an `/api` proxy, or use the local test harness:
 
-Outside Replit, configure a same-origin proxy for `/api`, Clerk, and separate frontend/API ports. The photo upload implementation uses Replit's storage sidecar. The included frontend service expects `BASE_PATH=/` and `PORT=22646`; the API service uses `PORT=8080`.
+   ```sh
+   # Terminal 1: API + in-memory image stub + cookie test identity (development/testing only)
+   pnpm --filter @workspace/api-server run e2e-server
 
-## Checks
+   # Terminal 2: Frontend dev server proxying /api to the harness
+   pnpm --filter @workspace/explainit run e2e-web
+   ```
+
+> **Replit deployment:** `.replit` configures managed workflows for `artifacts/api-server` (`PORT=8080`) and `artifacts/explainit` (`PORT=22646`, `BASE_PATH=/`), PostgreSQL, Clerk auth, and `PRIVATE_OBJECT_DIR` App Storage. Schema changes in production use Replit Publish (no startup-time DDL).
+
+## Verification & Checks
 
 ```sh
+# Workspace-wide TypeScript checks
 pnpm run typecheck
+
+# Client utility checks (equations, KaTeX safety, PDF reconstruction)
 pnpm --filter @workspace/explainit run test-equations
 pnpm --filter @workspace/explainit run verify-math
+pnpm --filter @workspace/explainit run verify-pdf-text
+
+# Full non-live API & Pyodide suite (requires development DATABASE_URL)
+pnpm --filter @workspace/api-server run verify
 ```
 
-For database and integration checks, see [verification notes](./docs/verification.md). Use a development database for those checks.
+Individual tutor suites can also be run directly (`verify-runner`, `verify-tutor-plans`, `verify-class-scenarios`, `verify-tutor`). Live OpenRouter smoke checks (`verify-live-tutor`, `verify-live`, `verify-live-photo`) are opt-in.
 
-## Limitations
+## Research Grounding & Honest Limits
 
-AI feedback and worked solutions can contain mistakes. Live inference depends on free-model capabilities, provider quotas, and app rate limits. Checked examples and draft saving remain available when live review is unavailable.
+- In a field experiment of nearly 1,000 high-school math students, learners given an unguarded GPT-4 tutor scored ~17% worse on an unaided exam than peers who studied without AI, whereas a tutor designed with teacher guardrails closed that gap ([Bastani et al., PNAS 2025](https://doi.org/10.1073/pnas.2422633122)).
+- ExplainIt separates assisted turns from unaided first attempts in **My Practice**, and treats an immediate post-repair transfer problem honestly as *practice in a new context* rather than proof of long-term mastery.
+- **Limitations:** While execution checks come from real local Pyodide runs, AI explanations and generated problem wording can still contain mistakes, depend on configured model quotas, and enforce SQL rate/spending ceilings. Checked examples and draft saving remain usable when inference is unavailable.

@@ -1,3 +1,12 @@
+/**
+ * Split-Screen Adaptive Practice Workbench (`/practice/:id`)
+ *
+ * Manages three client-side invariants:
+ * - Optimistic draft saving via monotonically checked `revision` numbers (`SaveState = "conflict"`
+ *   surfaces stale multi-tab edits instead of silently overwriting).
+ * - Automatic `localStorage` draft backup keyed by session ID for crash/refresh recovery.
+ * - Serialized request queue (`enqueue`) distinguishing local execution/reveals from AI `MODEL_ACTIONS`.
+ */
 import {
   useCallback,
   useEffect,

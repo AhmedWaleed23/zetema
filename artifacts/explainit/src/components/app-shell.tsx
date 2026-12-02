@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useClerk, useUser } from "@clerk/react";
 import { ChevronDown, LogOut, Menu, Plus, X } from "lucide-react";
-import { LogoMark } from "@/components/brand";
+import { APP_NAME, LogoMark } from "@/components/brand";
 import { basePath } from "@/lib/explain";
 
 const main = [
@@ -43,7 +43,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-card focus:px-3 focus:py-2">Skip to content</a>
       <header className="sticky top-0 z-30 border-b border-[#E4DDD0] bg-white/95 backdrop-blur">
         <div className={`mx-auto flex h-14 items-center gap-2 px-4 ${workspace ? "" : "max-w-6xl"}`}>
-          <Link href="/home" data-testid="link-home" aria-label="ExplainIt home" className="flex items-center gap-2"><LogoMark className="h-7 w-7" /><span className="font-display text-lg font-extrabold text-[#171B2C]">ExplainIt</span></Link>
+          <Link href="/home" data-testid="link-home" aria-label={`${APP_NAME} home`} className="flex items-center gap-2"><LogoMark className="h-7 w-7" /><span className="font-display text-lg font-extrabold text-[#171B2C]">{APP_NAME}</span></Link>
           <nav aria-label="Main" className="ml-4 hidden items-center gap-1 md:flex">
             {main.map((n) => link(n))}
             <div className="relative" ref={moreRef}>

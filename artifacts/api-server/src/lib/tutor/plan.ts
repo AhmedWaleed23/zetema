@@ -1,3 +1,10 @@
+/**
+ * Private Teaching Plan Preparation & Dual-Implementation Verification
+ *
+ * 1. Defines the strict JSON/Zod schema for teaching plans drafted once per confirmed problem version.
+ * 2. Cross-checks every proposed test case by running both `reference` and independent `oracle` code in Pyodide.
+ * 3. Caches verified plans in PostgreSQL by problem-version key and performs targeted case/constraint repairs.
+ */
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";

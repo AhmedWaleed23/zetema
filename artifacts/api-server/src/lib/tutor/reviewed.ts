@@ -1,3 +1,9 @@
+/**
+ * Hand-Authored Seed Teaching Plans (historically named `reviewed.ts`)
+ *
+ * Prewritten, human-verified teaching plans for built-in library exercises. Stored in the same
+ * shape as model-prepared plans and executed through the same Pyodide checker before use.
+ */
 import type { Plan } from "./plan";
 
 // Shared library problems with a teaching plan written and traced by hand. A reviewed plan is ordinary

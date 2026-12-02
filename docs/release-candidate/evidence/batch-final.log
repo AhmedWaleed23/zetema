@@ -1,3 +1,0 @@
-dependency-order PLAN cff508c2-d357-43d4-9870-18da876e95b9 ready 1 
-dependency-order Q1 {"status":"delivered","basis":"model","kind":"answer","text":"Yes, `answer = 0` is a valid assignment in Python.","notice":null,"cases":0,"steps":0}
-dependency-order Q2 {"status":"delivered","basis":"model","kind":"question","text":"You have two possible issues: whether order lists every task exactly once, and whether every dependency comes before its dependent. Which one would you like to check first?","notice":null,"cases":0,"steps":0}

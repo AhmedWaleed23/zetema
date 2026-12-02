@@ -1,3 +1,12 @@
+/**
+ * Central product brand identity for the web client.
+ * If renaming the application later, update `APP_NAME` / `APP_TAGLINE` here
+ * and the static document metadata in `artifacts/explainit/index.html`.
+ */
+export const APP_NAME = "ExplainIt";
+export const APP_TAGLINE =
+  "Python practice first. Understand it. Keep the idea yours.";
+
 export function LogoMark({ className = "h-8 w-8" }: { className?: string }) {
   return (
     <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
@@ -12,7 +21,7 @@ export function Wordmark() {
   return (
     <span className="flex items-center gap-2.5">
       <LogoMark />
-      <span className="font-display text-xl font-extrabold">ExplainIt</span>
+      <span className="font-display text-xl font-extrabold">{APP_NAME}</span>
     </span>
   );
 }

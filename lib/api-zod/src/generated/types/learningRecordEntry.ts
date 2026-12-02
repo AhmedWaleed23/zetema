@@ -13,6 +13,8 @@ export interface LearningRecordEntry {
   observations: LearningRecordEntryObservationsItem[];
   sessionId: string;
   kind: LearningRecordEntryKind;
+  /** @nullable */
+  parentSessionId?: string | null;
   task: string;
   attempt: number;
   startedAt: string;
@@ -26,4 +28,6 @@ export interface LearningRecordEntry {
   withheld: boolean;
   disputed: boolean;
   attempts: number;
+  /** @nullable */
+  decision?: string | null;
 }

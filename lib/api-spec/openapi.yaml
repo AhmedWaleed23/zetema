@@ -808,6 +808,7 @@ components:
               turnId: { type: [string, "null"] }
         sessionId: { type: string }
         kind: { type: string, enum: [original, followup] }
+        parentSessionId: { type: [string, "null"] }
         task: { type: string }
         attempt: { type: integer }
         startedAt: { type: string }
@@ -829,6 +830,7 @@ components:
         withheld: { type: boolean }
         disputed: { type: boolean }
         attempts: { type: integer }
+        decision: { type: [string, "null"] }
     LearningRecord:
       type: object
       required: [entries, patterns, note]

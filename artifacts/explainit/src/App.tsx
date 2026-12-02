@@ -18,6 +18,7 @@ import WorkspacePage from "@/pages/workspace";
 import HomePage from "@/pages/home";
 import RecordPage from "@/pages/record";
 import { AppShell } from "@/components/app-shell";
+import { APP_NAME } from "@/components/brand";
 import { errStatus } from "@/lib/explain";
 
 const queryClient = new QueryClient({
@@ -217,8 +218,8 @@ function ClerkProviderWithRoutes() {
       signInUrl={`${basePath}/sign-in`}
       signUpUrl={`${basePath}/sign-up`}
       localization={{
-        signIn: { start: { title: "Welcome back to ExplainIt", subtitle: "Sign in to keep explaining" } },
-        signUp: { start: { title: "Join ExplainIt", subtitle: "Understand it. Explain it. Pass it on." } },
+        signIn: { start: { title: `Welcome back to ${APP_NAME}`, subtitle: "Sign in to keep practising" } },
+        signUp: { start: { title: `Join ${APP_NAME}`, subtitle: "Understand it. Keep the idea yours." } },
       }}
       routerPush={(to) => setLocation(stripBase(to))}
       routerReplace={(to) => setLocation(stripBase(to), { replace: true })}

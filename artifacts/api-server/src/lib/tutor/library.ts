@@ -1,3 +1,9 @@
+/**
+ * Pedagogical Misconception & Diagnostic Catalog (historically named `library.ts`)
+ *
+ * Maps observed Python failure signatures to competing explanations (`mechanism` misunderstanding vs.
+ * `requirement` oversight vs. `recognized` slip), prediction probes, and transfer-problem constraints.
+ */
 import { runPython, type CallResult } from "./runner";
 import { type Plan, type PlanCheck, caseCalls } from "./plan";
 import type { CaseView, Evidence } from "./turn";

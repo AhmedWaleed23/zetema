@@ -1,3 +1,10 @@
+/**
+ * My Practice Timeline (`/record`)
+ *
+ * Pairs each original exercise with its generated follow-up (`ORIGINAL -> SOLO TRANSFER`) via
+ * `parentSessionId`, summarizes verified first-attempt ratios and disclosed reasoning decisions,
+ * and allows learners to trigger Pyodide re-execution disputes (`disputeLearningRecord`).
+ */
 import { useState } from "react";
 import { Link } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
