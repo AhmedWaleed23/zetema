@@ -151,12 +151,13 @@ router.get("/owner/metrics", async (req, res): Promise<void> => {
         kind,
         model,
         status,
+        COALESCE(failure->>'validationCause', failure->>'classification', '') AS cause,
         count(*)::int AS requests,
         count(*) FILTER (WHERE cache_hit)::int AS cache_hits,
         COALESCE(sum(CASE WHEN jsonb_typeof(usage->'cost')='number' THEN (usage->>'cost')::numeric ELSE 0 END), 0)::float8 AS usd
       FROM inference_requests
-      GROUP BY kind, model, status
-      ORDER BY requests DESC, kind, model
+      GROUP BY kind, model, status, cause
+      ORDER BY requests DESC, kind, model, status, cause
     `),
     pool.query(`
       SELECT
@@ -326,16 +327,17 @@ router.get("/owner/metrics", async (req, res): Promise<void> => {
   <h2>AI Calls Breakdown</h2>
   <div class="scroll">
     <table>
-      <thead><tr><th>Kind</th><th>Model</th><th>Status</th><th>Calls</th><th>Cache Hits</th><th>USD</th></tr></thead>
+      <thead><tr><th>Kind</th><th>Model</th><th>Status</th><th>Cause</th><th>Calls</th><th>Cache Hits</th><th>USD</th></tr></thead>
       <tbody>
         ${payload.inferenceBreakdown.map((r: any) => `<tr>
           <td>${esc(r.kind)}</td>
           <td><code>${esc(r.model)}</code></td>
           <td>${esc(r.status)}</td>
+          <td>${r.cause ? `<code>${esc(r.cause)}</code>` : "—"}</td>
           <td>${r.requests}</td>
           <td>${r.cache_hits}</td>
           <td>${esc(fmtUsd(r.usd))}</td>
-        </tr>`).join("") || `<tr><td colspan="6">No AI calls recorded yet.</td></tr>`}
+        </tr>`).join("") || `<tr><td colspan="7">No AI calls recorded yet.</td></tr>`}
       </tbody>
     </table>
   </div>
