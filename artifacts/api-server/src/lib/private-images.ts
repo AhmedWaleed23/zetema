@@ -1,6 +1,51 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { Storage } from "@google-cloud/storage";
 import sharp from "sharp";
 import { AppError } from "./openrouter";
+
+const UPLOAD_ID_RE = /^[A-Za-z0-9-]{8,80}$/;
+const LOCAL_UPLOAD_DIR = path.join(os.tmpdir(), "zetema-uploads");
+const FALLBACK_UPLOAD_SECRET = randomBytes(32).toString("hex");
+
+function localUploadKey(): Buffer {
+  const seed =
+    process.env.EXPLAINIT_UPLOAD_SECRET ||
+    process.env.EXPLAINIT_REVIEWER_SECRET ||
+    process.env.OWNER_METRICS_TOKEN ||
+    process.env.DATABASE_URL ||
+    FALLBACK_UPLOAD_SECRET;
+  return createHash("sha256").update(`zetema-local-upload-v1:${seed}`).digest();
+}
+
+function signLocalUpload(id: string, exp: number): string {
+  return createHmac("sha256", localUploadKey()).update(`${id}.${exp}`).digest("base64url");
+}
+
+function safeUploadPath(id: string): string {
+  if (!UPLOAD_ID_RE.test(id)) throw new AppError(400, "Invalid upload identifier.");
+  return path.join(LOCAL_UPLOAD_DIR, id);
+}
+
+export function verifyLocalUploadSignature(id: string, expRaw: string, sig: string): boolean {
+  if (!UPLOAD_ID_RE.test(id) || !expRaw || !sig) return false;
+  const exp = Number(expRaw);
+  if (!Number.isInteger(exp) || exp <= Math.floor(Date.now() / 1000)) return false;
+  const expected = signLocalUpload(id, exp);
+  const a = createHash("sha256").update(sig).digest();
+  const b = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(a, b);
+}
+
+export async function saveLocalUpload(id: string, bytes: Buffer): Promise<void> {
+  if (!bytes.length || bytes.length > MAX_IMAGE) {
+    throw new AppError(413, "Images must be no larger than 5 MB.");
+  }
+  await mkdir(LOCAL_UPLOAD_DIR, { recursive: true });
+  await writeFile(safeUploadPath(id), bytes);
+}
 
 // Replit's sidecar authentication; never use user-provided URLs or object paths.
 export const objectStorageClient = new Storage({
@@ -24,6 +69,11 @@ export function privateFile(id: string) {
   return objectStorageClient.bucket(bucket!).file(`${parts.join("/")}/uploads/${id}`);
 }
 export async function uploadURL(id: string) {
+  if (!process.env.PRIVATE_OBJECT_DIR) {
+    const exp = Math.floor(Date.now() / 1000) + 300;
+    const sig = signLocalUpload(id, exp);
+    return `/api/local-upload/${encodeURIComponent(id)}?exp=${exp}&sig=${encodeURIComponent(sig)}`;
+  }
   const file = privateFile(id);
   const response = await fetch("http://127.0.0.1:1106/object-storage/signed-object-url", {
     method:"POST", headers:{"Content-Type":"application/json"}, signal:AbortSignal.timeout(10000),
@@ -50,6 +100,16 @@ export async function validateImage(bytes: Buffer, declaredType: string) {
   } catch { throw new AppError(400,"Image is corrupt, unsupported, or exceeds safe decoding limits. Use a smaller JPG/PNG or type the problem."); }
 }
 export async function loadValidatedImage(id: string, size: number, type: string) {
+  if (!process.env.PRIVATE_OBJECT_DIR) {
+    const filePath = safeUploadPath(id);
+    let info;
+    try { info = await stat(filePath); } catch { throw new AppError(400, "Upload is missing. Select the image again."); }
+    if (info.size > MAX_IMAGE || info.size !== size) {
+      throw new AppError(413, "Uploaded image size does not match the reservation or exceeds 5 MB.");
+    }
+    const bytes = await readFile(filePath);
+    return await validateImage(bytes, type);
+  }
   const file = privateFile(id);
   let metadata;
   try { [metadata] = await file.getMetadata(); } catch { throw new AppError(400,"Upload is missing. Select the image again."); }

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { useUser } from "@clerk/react";
 import { Link, useLocation } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -9,6 +8,7 @@ import {
 import { AlertTriangle, Check, Eye, FileImage, ImagePlus, Loader2, Lock, PencilLine, ScanText, Sparkles, Type, X } from "lucide-react";
 import { useAiStatus } from "@/components/ai-status";
 import { ProblemText } from "@/components/workspace/problem-text";
+import { useAppUser } from "@/lib/auth";
 import { errMessage, errStatus, invalidateAll } from "@/lib/explain";
 import { PdfIntake, PDF_MAX_BYTES, PDF_MAX_PAGES } from "@/components/pdf-intake";
 
@@ -38,7 +38,7 @@ export default function SubmitPage() {
   const [, setLocation] = useLocation();
   const qc = useQueryClient();
   const ai = useAiStatus();
-  const { user } = useUser();
+  const { user } = useAppUser();
   const store = `${STORE}:${user?.id ?? "anon"}`;
   const initial = useRef(load(store)).current;
   const [text, setText] = useState(() => {

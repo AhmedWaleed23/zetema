@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { ArrowRight, Code2, FlaskConical, MessageSquareText, Repeat2 } from "lucide-react";
+import { ArrowRight, Code2, FlaskConical, Loader2, MessageSquareText, Repeat2 } from "lucide-react";
 import { APP_NAME, APP_TAGLINE, Wordmark } from "@/components/brand";
+import { useAppAuth } from "@/lib/auth";
 
 const steps = [
   { icon: Code2, title: "Bring your own Python problem", body: "Paste a question, upload a photo, or pick a PDF page. Start in a private workspace with no answer shown." },
@@ -73,13 +74,30 @@ function WorkedExample() {
 }
 
 export default function Landing() {
+  const { hasClerk, reviewerAccessEnabled, enterReviewerMode, enteringReviewer, reviewerError } = useAppAuth();
   return (
     <div className="min-h-[100dvh] bg-background">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-5">
         <Wordmark />
-        <div className="flex gap-2">
-          <Link href="/sign-in" className="rounded-full px-4 py-2 text-sm font-semibold hover:bg-secondary" data-testid="link-sign-in">Sign in</Link>
-          <Link href="/sign-up" className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground" data-testid="link-sign-up">Join</Link>
+        <div className="flex items-center gap-2">
+          {hasClerk && (
+            <>
+              <Link href="/sign-in" className="rounded-full px-4 py-2 text-sm font-semibold hover:bg-secondary" data-testid="link-sign-in">Sign in</Link>
+              <Link href="/sign-up" className={`rounded-full px-4 py-2 text-sm font-semibold ${reviewerAccessEnabled ? "border border-[#E4DDD0] hover:bg-secondary" : "bg-primary text-primary-foreground"}`} data-testid="link-sign-up">Join</Link>
+            </>
+          )}
+          {reviewerAccessEnabled && (
+            <button
+              type="button"
+              disabled={enteringReviewer}
+              onClick={() => void enterReviewerMode()}
+              data-testid="button-header-reviewer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-60"
+            >
+              {enteringReviewer ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
+              Try live workspace
+            </button>
+          )}
         </div>
       </header>
       <main>
@@ -88,9 +106,31 @@ export default function Landing() {
             <p className="text-sm font-semibold uppercase tracking-wider text-primary">Python practice · Keep the idea yours</p>
             <h1 className="font-display mt-3 text-5xl font-extrabold leading-[1.02] md:text-7xl">Ask for help without giving away the idea.</h1>
             <p className="mt-5 max-w-lg text-lg text-muted-foreground">{APP_NAME} is a Python-first practice workspace. Bring your own class problem, ask scoped questions grounded in your draft, run real local checks, make the repair yourself, and practice applying the same reasoning in a new context.</p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/sign-up" className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground hover:opacity-90" data-testid="button-get-started">Start practising <ArrowRight className="h-4 w-4" aria-hidden /></Link>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              {reviewerAccessEnabled ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={enteringReviewer}
+                    onClick={() => void enterReviewerMode()}
+                    data-testid="button-try-reviewer"
+                    className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-60"
+                  >
+                    {enteringReviewer ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+                    {enteringReviewer ? "Opening workspace…" : "Try Live Workspace (No Account Needed)"}
+                    {!enteringReviewer ? <ArrowRight className="h-4 w-4" aria-hidden /> : null}
+                  </button>
+                  {hasClerk && (
+                    <Link href="/sign-up" className="inline-flex items-center gap-2 rounded-full border border-[#E4DDD0] bg-card px-5 py-3 text-sm font-semibold hover:bg-secondary" data-testid="button-get-started">
+                      Create account
+                    </Link>
+                  )}
+                </>
+              ) : (
+                <Link href="/sign-up" className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground hover:opacity-90" data-testid="button-get-started">Start practising <ArrowRight className="h-4 w-4" aria-hidden /></Link>
+              )}
             </div>
+            {reviewerError && <p role="alert" className="mt-3 text-sm font-medium text-destructive">{reviewerError}</p>}
           </div>
           <WorkedExample />
         </section>

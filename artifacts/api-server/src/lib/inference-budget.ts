@@ -5,6 +5,21 @@ import { AppError, paidRoute, reviewModel } from "./openrouter";
 type BudgetBlock = { scope: string; cap: number; retry_at: Date | string; remaining_seconds: number };
 type BudgetClient = { query: (text: string, values: unknown[]) => Promise<{ rows: any[] }> };
 
+function envPositiveInt(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+export function getRateCaps() {
+  return {
+    perUserMin: envPositiveInt("EXPLAINIT_RATE_PER_USER_MIN", 2),
+    perUserDay: envPositiveInt("EXPLAINIT_RATE_PER_USER_DAY", 20),
+    appDay: envPositiveInt("EXPLAINIT_RATE_APP_DAY", 100),
+  };
+}
+
 // Called inside the existing shared advisory-lock transaction by every AI entry
 // point. Nth newest expiry (not just oldest) handles historical over-cap counts.
 export async function assertInferenceBudget(client: BudgetClient, authorId: string) {
@@ -22,19 +37,28 @@ export async function assertInferenceBudget(client: BudgetClient, authorId: stri
   if (process.env.NODE_ENV === "development" && process.env.HARNESS_HOST === "127.0.0.1" &&
     process.env.EXPLAINIT_LOCAL_UNCAPPED_INFERENCE === "1") return;
 
+  const caps = getRateCaps();
   const { rows }: { rows: BudgetBlock[] } = await client.query(`WITH r AS (
     SELECT author_id,created_at FROM inference_requests
     WHERE created_at>now()-interval '1 day' AND NOT cache_hit
   ), blocks AS (
-    SELECT 'per-user rolling minute' AS scope,2 AS cap,
+    SELECT 'per-user rolling minute' AS scope,$2::int AS cap,
       (SELECT created_at+interval '1 minute' FROM r WHERE author_id=$1
-       AND created_at>now()-interval '1 minute' ORDER BY created_at DESC OFFSET 1 LIMIT 1) AS retry_at
-    UNION ALL SELECT 'per-user rolling 24 hours',20,
-      (SELECT created_at+interval '1 day' FROM r WHERE author_id=$1 ORDER BY created_at DESC OFFSET 19 LIMIT 1)
-    UNION ALL SELECT 'application-wide rolling 24 hours',100,
-      (SELECT created_at+interval '1 day' FROM r ORDER BY created_at DESC OFFSET 99 LIMIT 1)
+       AND created_at>now()-interval '1 minute' ORDER BY created_at DESC OFFSET $3::int LIMIT 1) AS retry_at
+    UNION ALL SELECT 'per-user rolling 24 hours',$4::int,
+      (SELECT created_at+interval '1 day' FROM r WHERE author_id=$1 ORDER BY created_at DESC OFFSET $5::int LIMIT 1)
+    UNION ALL SELECT 'application-wide rolling 24 hours',$6::int,
+      (SELECT created_at+interval '1 day' FROM r ORDER BY created_at DESC OFFSET $7::int LIMIT 1)
   ) SELECT scope,cap,retry_at,ceil(extract(epoch FROM retry_at-now()))::int AS remaining_seconds
-    FROM blocks WHERE retry_at>now() ORDER BY retry_at DESC`, [authorId]);
+    FROM blocks WHERE retry_at>now() ORDER BY retry_at DESC`, [
+    authorId,
+    caps.perUserMin,
+    caps.perUserMin - 1,
+    caps.perUserDay,
+    caps.perUserDay - 1,
+    caps.appDay,
+    caps.appDay - 1,
+  ]);
   if (!rows.length) return;
   const retryAt = new Date(rows[0].retry_at).toISOString();
   const retryAfter = String(Math.max(1, rows[0].remaining_seconds));

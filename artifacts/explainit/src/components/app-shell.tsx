@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { useClerk, useUser } from "@clerk/react";
 import { ChevronDown, LogOut, Menu, Plus, X } from "lucide-react";
 import { APP_NAME, LogoMark } from "@/components/brand";
+import { useAppAuth, useAppUser } from "@/lib/auth";
 import { basePath } from "@/lib/explain";
 
 const main = [
@@ -16,8 +16,8 @@ const more = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [location] = useLocation();
-  const { signOut } = useClerk();
-  const { user } = useUser();
+  const { signOut, isReviewer } = useAppAuth();
+  const { user } = useAppUser();
   const [open, setOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -53,8 +53,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </nav>
           <div className="ml-auto flex items-center gap-2">
+            {isReviewer && (
+              <span className="hidden rounded-full bg-secondary px-2.5 py-1 text-xs font-semibold text-primary lg:inline-flex" title="Private reviewer workspace">
+                Reviewer
+              </span>
+            )}
             <Link href="/submit" data-testid="link-nav-submit" className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus className="h-4 w-4" aria-hidden />New problem</Link>
-            <button type="button" data-testid="button-sign-out" title={`Signed in as ${name}`} onClick={() => signOut({ redirectUrl: basePath || "/" })}
+            <button type="button" data-testid="button-sign-out" title={`Signed in as ${name}`} onClick={() => void signOut({ redirectUrl: basePath || "/" })}
               className="hidden h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-foreground/80 hover:bg-secondary md:flex"><LogOut className="h-4 w-4" aria-hidden />Sign out</button>
             <button type="button" className="rounded-lg border p-1.5 md:hidden" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} onClick={() => setOpen(!open)} data-testid="button-menu">
               {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -64,7 +69,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {open && (
           <nav aria-label="Mobile" className="flex flex-col gap-1 border-t px-4 py-3 md:hidden">
             {[...main, ...more].map((n) => link(n, () => setOpen(false)))}
-            <button type="button" onClick={() => signOut({ redirectUrl: basePath || "/" })} className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm font-medium"><LogOut className="h-4 w-4" aria-hidden />Sign out</button>
+            <button type="button" onClick={() => void signOut({ redirectUrl: basePath || "/" })} className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm font-medium"><LogOut className="h-4 w-4" aria-hidden />Sign out</button>
           </nav>
         )}
       </header>

@@ -1,5 +1,4 @@
 import { Router, type Request } from "express";
-import { getAuth } from "@clerk/express";
 import { pool } from "@workspace/db";
 import {
   GetProblemParams, SaveDraftBody, ReviewExplanationParams, PublishExplanationParams,
@@ -12,6 +11,7 @@ import {
   StartTutorSessionResponse, GetLearningRecordResponse, GetTutorTurnDraftResponse,
 } from "@workspace/api-zod";
 import { AppError, aiAvailable, paidRoute } from "../lib/openrouter";
+import { resolveUserDisplayName, resolveUserId } from "../lib/reviewer-auth";
 import { visibleProblem, presentExplanation, presentPublicExplanation, saveExplanation } from "../lib/explanation-store";
 import { reviewExplanation, publishExplanation } from "../lib/review-service";
 import { reserveUpload,transcribe,confirmSubmission,generate,presentProblem } from "../lib/problem-service";
@@ -20,14 +20,14 @@ import { startSession, getSession, saveDraft, retryPlan, updateProblem, submitTu
 
 const router = Router();
 function userId(req: Request) {
-  const id = getAuth(req).userId;
+  const id = resolveUserId(req);
   if (!id) throw new AppError(401, "Sign in to access Zetema.");
   return id;
 }
-// No fake accounts: the local record is bridged only from Clerk's verified session.
+// Bridged from Clerk's verified session or an explicitly enabled, server-signed reviewer cookie.
 router.use(async (req, res, next): Promise<void> => {
   res.setHeader("Cache-Control","no-store");
-  const id = getAuth(req).userId;
+  const id = resolveUserId(req);
   if (!id) { res.status(401).json({ error: "Sign in to access Zetema." }); return; }
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
     const origin = req.get("origin");
@@ -36,7 +36,7 @@ router.use(async (req, res, next): Promise<void> => {
       res.status(403).json({ error: "Cross-origin writes are not allowed." }); return;
     }
   }
-  await pool.query("INSERT INTO learners(id,name) VALUES($1,$2) ON CONFLICT(id) DO NOTHING", [id, "Learner"]);
+  await pool.query("INSERT INTO learners(id,name) VALUES($1,$2) ON CONFLICT(id) DO NOTHING", [id, resolveUserDisplayName(req)]);
   next();
 });
 router.get("/status", (_req, res) => {
