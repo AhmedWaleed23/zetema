@@ -1047,11 +1047,18 @@ async function prepare(
 export async function storeSharedPlan(text: string, plan: Plan) {
   const key = planKey(text);
   const existing = await pool.query(
-    "SELECT 1 FROM tutor_plans WHERE key=$1 AND owner_id IS NULL AND status='ready'",
+    "SELECT 1 FROM tutor_plans WHERE key=$1 AND owner_id IS NULL AND status='ready' AND COALESCE((checks->>'referenceOk')::boolean, false) = true",
     [key],
   );
   if (existing.rowCount) return;
   const checks = await checkPlan(planSchema.parse(plan), text);
+  if (!checks.referenceOk) {
+    logger.warn(
+      { stage: "seed_plans", key, runner: checks.runner, conflicts: checks.conflicts },
+      "reviewed plan did not pass checks; skipping store",
+    );
+    return;
+  }
   await pool.query(
     "DELETE FROM tutor_plans WHERE key=$1 AND owner_id IS NULL",
     [key],

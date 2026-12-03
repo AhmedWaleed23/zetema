@@ -29,7 +29,7 @@ export default function HomePage() {
 
       <section aria-labelledby="library-h" className="border-t pt-6">
         <h2 id="library-h" className="text-sm font-semibold text-muted-foreground">No problem at hand?</h2>
-        <p className="mt-2"><Link href="/explore" className="font-semibold text-primary underline" data-testid="link-library">Browse the library</Link> for a problem to practise, or to read a worked solution and explain it in your own words.</p>
+        <p className="mt-2"><Link href="/explore" className="font-semibold text-primary underline" data-testid="link-library">Browse the library</Link> for verified Python practice problems ready to run right away.</p>
       </section>
     </div>
   );

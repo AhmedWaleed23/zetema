@@ -140,26 +140,46 @@ function start(): Warm | null {
   const child = spawn(
     process.execPath,
     ["--permission", `--allow-fs-read=${dir}/*`, `--allow-fs-read=${script()}`, "--max-old-space-size=512", "--stack-size=3000", script(), dir],
-    { env: {}, stdio: ["pipe", "pipe", "ignore"] },
+    { env: {}, stdio: ["pipe", "pipe", "pipe"] },
   );
   const buffer = { text: "" };
+  let errText = "";
+  let settled = false;
+  child.stderr!.on("data", (chunk: Buffer) => {
+    if (errText.length < 4000) errText += chunk.toString("utf8").slice(0, 4000 - errText.length);
+  });
   const ready = new Promise<boolean>((resolve) => {
-    const timer = setTimeout(() => resolve(false), START_MS);
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        console.warn("[runner] pyodide worker timed out before READY", { stderr: errText.slice(0, 600) });
+        resolve(false);
+      }
+    }, START_MS);
     child.stdout!.on("data", (chunk: Buffer) => {
       buffer.text += chunk.toString("utf8");
       if (buffer.text.length > 4_000_000) child.kill("SIGKILL");
-      if (buffer.text.startsWith("READY\n")) {
+      if (!settled && buffer.text.startsWith("READY\n")) {
+        settled = true;
         clearTimeout(timer);
         resolve(true);
       }
     });
-    child.on("exit", () => {
+    child.on("exit", (code, signal) => {
       clearTimeout(timer);
-      resolve(false);
+      if (!settled) {
+        settled = true;
+        console.warn("[runner] pyodide worker exited before READY", { code, signal, stderr: errText.slice(0, 600) });
+        resolve(false);
+      }
     });
-    child.on("error", () => {
+    child.on("error", (err) => {
       clearTimeout(timer);
-      resolve(false);
+      if (!settled) {
+        settled = true;
+        console.warn("[runner] pyodide worker spawn error", { error: err.message });
+        resolve(false);
+      }
     });
   });
   child.stdin!.on("error", () => {});
@@ -167,6 +187,7 @@ function start(): Warm | null {
   // A waiting child must not keep a finished test or a shutting-down server alive.
   child.unref();
   (child.stdout as unknown as { unref?: () => void }).unref?.();
+  (child.stderr as unknown as { unref?: () => void }).unref?.();
   (child.stdin as unknown as { unref?: () => void }).unref?.();
   return { child, ready, buffer };
 }

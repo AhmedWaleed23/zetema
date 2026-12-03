@@ -5,43 +5,48 @@ import { APP_NAME, APP_TAGLINE, Wordmark } from "@/components/brand";
 import { useAppAuth } from "@/lib/auth";
 
 const steps = [
-  { icon: Code2, title: "Bring your own Python problem", body: "Paste a question, upload a photo, or pick a PDF page. Start in a private workspace with no answer shown." },
-  { icon: MessageSquareText, title: "Ask about the exact line you’re stuck on", body: "Select a line of code and ask a narrow question or request a hint. The tutor answers what you asked and leaves the decision to you." },
-  { icon: FlaskConical, title: "Run real Python checks locally", body: "Test your draft on your own inputs or checked cases. When a rule fails, predict what your code does before repairing it." },
-  { icon: Repeat2, title: "Apply the same reasoning in a new context", body: "After your fix passes, try a generated follow-up with no hint connecting the problems, and review your first unaided attempt in My Practice." },
+  { icon: Code2, title: "Bring any Python problem", body: "Paste a course assignment, LeetCode prompt, photo, or PDF page. Start in a private workspace with no answer shown." },
+  { icon: FlaskConical, title: "Dual-oracle sandboxed checks", body: "Before grading your draft, Zetema executes a reference and an independent oracle across every test case in isolated Pyodide CPython." },
+  { icon: MessageSquareText, title: "Scoped help & predict-before-repair", body: "Ask about a single line without triggering a full rewrite. When a rule fails, predict what your buggy code returns before repairing it." },
+  { icon: Repeat2, title: "Anti-reskin solo transfer ledger", body: "After your fix passes, solve a fresh uncued problem in a new domain. My Practice records unaided transfers separately from assisted fixes." },
 ];
 
 const demoStages = [
   {
-    label: "Ask about one line",
-    heading: "Same line, narrow question",
-    code: "largest = 0",
-    content: "Student asks: “Is `largest = 0` valid Python?” Tutor replies: “Yes, that assignment is valid Python.” No spoiler, no unsolicited rewrite—the choice of starting value stays yours.",
+    label: "Dual-oracle check",
+    heading: "Refuses to grade unverified tests",
+    code: "reference(x) == oracle(x)  # Pyodide WASM",
+    content: "Before judging your draft, Zetema executes its own reference implementation and an independent oracle across every proposed test case inside a sandboxed CPython runtime. If they disagree, Zetema abstains rather than fabricating a verdict.",
+    calloutLabel: "Zero silent hallucinations",
+    feedback: "Only cases confirmed by both independent implementations are allowed to grade your attempt.",
   },
   {
-    label: "Test your rule",
-    heading: "Predict on a failing input",
-    code: "greatest([-8, -3])",
-    content: "Student asks: “I start at 0 and replace it whenever I see a larger number. Will that always work?”",
-    feedback: "What would your function return for `[-8, -3]`? Predict it first—the result is held back until you answer, and you make the repair.",
+    label: "Predict before repair",
+    heading: "Diagnose the failing input first",
+    code: "greatest([-8, -3])  # predict output first",
+    content: "When your draft starts at `largest = 0` and fails on negative inputs, Zetema holds back the test result until you predict what your buggy code returns—isolating the exact misconception while keeping the repair yours.",
+    calloutLabel: "Scoped tutor prompt",
+    feedback: "What would your function return for `[-8, -3]`? Predict it first—the output stays held back until you answer, and you make the fix.",
   },
   {
-    label: "New context",
-    heading: "Same reasoning, different setting",
-    code: "earliest_event(timestamps)",
-    content: `After your repair passes, ${APP_NAME} generates a fresh problem—such as finding the earliest timestamp in an unordered stream—with no label linking it back. Your first unaided attempt is recorded separately in My Practice.`,
+    label: "Solo transfer",
+    heading: "Same decision, unfamiliar domain",
+    code: "earliest_event(timestamps)  # zero cueing",
+    content: `After your repair passes, ${APP_NAME} generates a structurally isomorphic problem in a new domain with no hint linking it back—and logs your first unaided attempt separately from assisted work in My Practice.`,
+    calloutLabel: "Honest mastery record",
+    feedback: "Assisted repairs and first-try unaided transfers are tracked separately—never conflated.",
   },
 ];
 
-function WorkedExample() {
+function VerificationWalkthrough() {
   const [selected, setSelected] = useState(0);
   const stage = demoStages[selected]!;
 
   return (
     <section id="example" aria-labelledby="example-title" className="scroll-mt-6 rounded-3xl border bg-card p-5 shadow-sm sm:p-7">
-      <p className="text-xs font-semibold uppercase tracking-wide text-primary">Python practice walkthrough</p>
-      <h2 id="example-title" className="font-display mt-2 text-2xl font-extrabold">Greatest number in a list</h2>
-      <p className="mt-2 text-sm text-muted-foreground">Try each stage to see how a student asks for help, tests a rule, and applies the same reasoning in a new context.</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-primary">How Zetema verifies learning</p>
+      <h2 id="example-title" className="font-display mt-2 text-2xl font-extrabold">Verification-first architecture</h2>
+      <p className="mt-2 text-sm text-muted-foreground">Inspect each stage of the pipeline: dual-oracle test checking, predict-before-repair probing, and uncued solo transfer.</p>
       <div role="group" aria-label="Example stages" className="mt-5 flex flex-wrap gap-2">
         {demoStages.map(({ label }, index) => (
           <button
@@ -61,14 +66,12 @@ function WorkedExample() {
         <h3 className="font-display text-lg font-bold">{stage.heading}</h3>
         <pre className="mt-2 overflow-x-auto rounded-lg bg-card px-3 py-2 font-mono text-xs">{stage.code}</pre>
         <p className="mt-2 text-sm leading-relaxed">{stage.content}</p>
-        {"feedback" in stage && (
-          <div className="mt-3 rounded-xl border-l-4 border-warn bg-warn-soft p-3 text-sm">
-            <p className="font-semibold text-warn">Example tutor prompt</p>
-            <p className="mt-1">{stage.feedback}</p>
-          </div>
-        )}
+        <div className="mt-3 rounded-xl border-l-4 border-warn bg-warn-soft p-3 text-sm">
+          <p className="font-semibold text-warn">{stage.calloutLabel}</p>
+          <p className="mt-1">{stage.feedback}</p>
+        </div>
       </div>
-      <p className="mt-4 text-xs text-muted-foreground">Sample walkthrough with prewritten turns. No account needed.</p>
+      <p className="mt-4 text-xs text-muted-foreground">Interactive architecture overview. Launch the live workspace to run real Python checks.</p>
     </section>
   );
 }
@@ -103,9 +106,9 @@ export default function Landing() {
       <main>
         <section className="mx-auto grid max-w-6xl gap-10 px-4 pb-16 pt-10 md:grid-cols-[1.15fr_1fr] md:pt-20">
           <div className="rise">
-            <p className="text-sm font-semibold uppercase tracking-wider text-primary">Python practice · Keep the idea yours</p>
+            <p className="text-sm font-semibold uppercase tracking-wider text-primary">Verification-first Python practice · Keep the idea yours</p>
             <h1 className="font-display mt-3 text-5xl font-extrabold leading-[1.02] md:text-7xl">Ask for help without giving away the idea.</h1>
-            <p className="mt-5 max-w-lg text-lg text-muted-foreground">{APP_NAME} is a Python-first practice workspace. Bring your own class problem, ask scoped questions grounded in your draft, run real local checks, make the repair yourself, and practice applying the same reasoning in a new context.</p>
+            <p className="mt-5 max-w-lg text-lg text-muted-foreground">{APP_NAME} is a verification-first Python workspace. Bring any programming problem—{APP_NAME} cross-checks its own test cases with a dual-implementation oracle in sandboxed Python, withholds answers until you predict what your buggy code does, and tests whether you can apply the same decision unaided in a new domain.</p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               {reviewerAccessEnabled ? (
                 <>
@@ -132,7 +135,7 @@ export default function Landing() {
             </div>
             {reviewerError && <p role="alert" className="mt-3 text-sm font-medium text-destructive">{reviewerError}</p>}
           </div>
-          <WorkedExample />
+          <VerificationWalkthrough />
         </section>
         <section className="border-y bg-card/60">
           <ol className="mx-auto grid max-w-6xl gap-px px-4 py-14 md:grid-cols-4 md:gap-8">
@@ -148,7 +151,7 @@ export default function Landing() {
         </section>
         <section className="mx-auto max-w-3xl px-4 py-16 text-center">
           <h2 className="font-display text-3xl font-extrabold">Honest by design</h2>
-          <p className="mt-3 text-muted-foreground">Execution checks come from running your Python code locally; AI wording can still be wrong, and passing a follow-up right after practice is not proof of long-term mastery. Your practice record stays private and separates unaided attempts from assisted work. The worked-solution explanation flow also remains available in the Library.</p>
+          <p className="mt-3 text-muted-foreground">Execution verdicts come from running real Python inside an isolated CPython WASM sandbox—never from an LLM guessing output. If the tutor’s own solution cannot pass dual-oracle checks, {APP_NAME} abstains rather than fabricating feedback. Assisted fixes and first-try unaided transfers stay permanently separated in your private practice record.</p>
         </section>
       </main>
       <footer className="border-t py-6 text-center text-sm text-muted-foreground">{APP_NAME} · {APP_TAGLINE}</footer>
