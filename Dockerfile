@@ -2,8 +2,8 @@ FROM node:24-bookworm-slim
 
 WORKDIR /app
 
-# Enable pnpm matching workspace lockfile
-RUN corepack enable && corepack prepare pnpm@10.32.1 --activate
+# Install pnpm matching workspace lockfile
+RUN npm install -g pnpm@10.32.1
 
 # Copy workspace manifests first for layer caching
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json tsconfig.json ./
