@@ -13,6 +13,15 @@
 
 The original worked-solution self-explanation workflow (with Markdown + KaTeX + MathLive equation editing, private AI review, and optional publication) also remains available in **Library**.
 
+## Key Verification & Pedagogical Modules
+
+| Module | Role |
+|---|---|
+| [`artifacts/api-server/src/lib/tutor/runner.ts`](artifacts/api-server/src/lib/tutor/runner.ts) | One-shot `Node --permission` + Pyodide WASM sandbox (`env: {}`, no FS writes, JS bridges stripped, `sys.settrace` step cap, 15s kill timeout) |
+| [`artifacts/api-server/src/lib/tutor/library.ts`](artifacts/api-server/src/lib/tutor/library.ts) | Execution-trace fault localizer (`earlyReturn`, `initialValue`, lookalike filter) + deterministic `mechanism` / `requirement` / `recognized` prediction classifier |
+| [`artifacts/api-server/src/lib/tutor/hints.ts`](artifacts/api-server/src/lib/tutor/hints.ts) | Six callable research-backed pedagogical tools (`prediction`, `contrast`, `self_explanation`, `subgoal`, `analogy`, `clarification`) + independent anti-spoiler hint reviewer (`reviewHint`) |
+| [`artifacts/api-server/src/lib/tutor/followup.ts`](artifacts/api-server/src/lib/tutor/followup.ts) | 4-way Pyodide anti-reskin transfer audit (`variantDefects`) + fail-closed locking (`409 followup_fixed`) |
+
 ## Architecture & Docs
 
 | Resource | What It Covers |
@@ -54,7 +63,7 @@ The original worked-solution self-explanation workflow (with Markdown + KaTeX + 
    pnpm --filter @workspace/explainit run e2e-web
    ```
 
-> **Replit deployment:** `.replit` configures managed workflows for `artifacts/api-server` (`PORT=8080`) and `artifacts/explainit` (`PORT=22646`, `BASE_PATH=/`), PostgreSQL, Clerk auth, and `PRIVATE_OBJECT_DIR` App Storage. Schema changes in production use Replit Publish (no startup-time DDL).
+> **Production note:** Built on standard Node.js 24, Express 5, React 19, Pyodide WebAssembly, and PostgreSQL. Schema changes are applied explicitly via Drizzle migrations (no startup-time DDL).
 
 ## Verification & Checks
 
